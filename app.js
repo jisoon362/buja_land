@@ -45,9 +45,9 @@ function openSettings(){
   const kmsg = (t, ok = true) => { $('#aiMsg').textContent = t; $('#aiMsg').style.color = ok ? 'var(--ok)' : 'var(--bad)'; };
   if (getKey()) $('#aiKey').placeholder = `저장됨 ✓ (…${getKey().slice(-4)}) 새 키로 바꾸려면 다시 입력`;
   $('#aiSave').onclick = () => {
-    const k = $('#aiKey').value.trim(); if (!k) return kmsg('키를 붙여넣어 주세요.', false);
+    const k = $('#aiKey').value.replace(/[\s"'“”‘’]/g, ''); if (!k) return kmsg('키를 붙여넣어 주세요.', false);   // 공백·줄바꿈·따옴표는 자동 제거
     store.set('gkey', k); $('#aiKey').value = ''; $('#aiKey').placeholder = `저장됨 ✓ (…${k.slice(-4)})`;
-    kmsg(/^AIza[\w-]{20,}$/.test(k) ? '키를 저장했어요 ✓ 이제 개념 화면에서 질문해 보세요.' : '저장은 했는데 키 모양이 달라 보여요. 질문이 안 되면 키를 다시 확인해 주세요.', /^AIza/.test(k));
+    kmsg(/^[\w.\-]{20,}$/.test(k) ? '키를 저장했어요 ✓ 이제 개념 화면에서 질문해 보세요.' : '키가 너무 짧거나 이상한 글자가 있어요. 복사할 때 일부가 빠지지 않았는지 확인해 주세요.', /^AIza/.test(k));
   };
   $('#aiDel').onclick = () => { store.set('gkey', ''); $('#aiKey').placeholder = 'API 키 붙여넣기 (AIza…)'; kmsg('키를 삭제했어요.'); };
   const refresh = () => { const on = document.querySelector('.tabbar .on'); if (on) render(on.dataset.v); };
@@ -68,7 +68,7 @@ applyFs();
 
 /* ---------- AI에게 질문 (구글 Gemini · 내 기기에 저장한 무료 키 사용) ---------- */
 const AI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-const getKey = () => store.get('gkey', '');
+const getKey = () => String(store.get('gkey', '') || '').replace(/[\s"'“”‘’]/g, '');
 const qaAll = () => store.get('qa', {});
 const qaOf = id => qaAll()[id] || [];
 function qaAdd(id, item){ const all = qaAll(), arr = all[id] || []; arr.push(item); all[id] = arr.slice(-20); store.set('qa', all); }
