@@ -87,7 +87,7 @@ const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^[-*]
 async function askAI(question, a, history){
   const key = getKey(); if (!key) throw new Error('NOKEY');
   const c = a.concept || {};
-  const sys = `당신은 경제를 처음 배우는 한국 사회초년생을 돕는 친절한 경제 선생님입니다. 한국어 존댓말로, 모바일에서 읽기 좋게 간결하게(보통 6~10문장 이내) 답하세요. 어려운 용어는 쉬운 말로 풀고 숫자가 들어간 짧은 예시를 곁들이세요. 투자 권유나 특정 종목의 매수·매도 추천은 하지 말고, 확실하지 않은 내용은 모른다고 말하세요. 학습 중인 기사: "${a.title}". 오늘의 개념: ${c.term || '없음'} — ${c.explain || ''}`;
+  const sys = `당신은 경제를 처음 배우는 한국 사회초년생을 돕는 친절한 경제 선생님입니다. 한국어 존댓말로, 모바일에서 읽기 좋게 간결하게(보통 6~10문장 이내) 답하세요. 어려운 용어는 쉬운 말로 풀고 숫자가 들어간 짧은 예시를 곁들이세요. 투자 권유나 특정 종목·지역·단지의 매수·매도·투자 추천은 하지 말고, 확실하지 않은 내용은 모른다고 말하세요.${({ stock: ' 지금은 증시 기사를 배우는 중이니 주식 용어와 지표 해석 중심으로 설명하세요.', realty: ' 지금은 부동산 기사를 배우는 중이니 정책·세금·대출·시세 용어 중심으로 설명하고, 제도는 자주 바뀌니 최신 공식 자료 확인을 권하세요.' })[catOfId(a.id)] || ''} 학습 중인 기사: "${a.title}". 오늘의 개념: ${c.term || '없음'} — ${c.explain || ''}`;
   const contents = [...history.flatMap(h => [{ role: 'user', parts: [{ text: h.q }] }, { role: 'model', parts: [{ text: h.a }] }]), { role: 'user', parts: [{ text: question }] }];
   const body = JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature: 0.5, maxOutputTokens: 4096 } });
   const tried = new Set(); let quota = false;
@@ -120,6 +120,10 @@ async function askAI(question, a, history){
 
 /* ---------- 내 경제노트 ---------- */
 const notesAll = () => store.get('notes', []);
+/* 분야: 경제 / 증시 / 부동산 (기사 id 앞글자로 구분: s2026… = 증시, r2026… = 부동산, 그 외 = 경제) */
+const CATS = { econ: { label: '경제', icon: '📰' }, stock: { label: '증시', icon: '📈' }, realty: { label: '부동산', icon: '🏢' } };
+const catOfId = id => /^s\d/.test(id || '') ? 'stock' : /^r\d/.test(id || '') ? 'realty' : 'econ';
+const noteCat = n => n.cat || (n.key?.startsWith('st:') ? catOfId(n.aid || n.key.slice(3)) : n.key?.startsWith('a:') ? catOfId(n.aid || n.key.slice(2)) : 'econ');
 function upsertNote(key, data){
   const n = notesAll(), i = n.findIndex(x => x.key === key), text = (data.text || '').trim();
   if (!text){ if (i >= 0) n.splice(i, 1); }
@@ -189,7 +193,7 @@ function render(view = 'home', arg){
   addTab(view);
 }
 /* 하단 탭바 (엄지로 누르기 쉽게) */
-const TABS = [['home', '🏠', '홈'], ['news', '📰', '뉴스'], ['concepts', '💡', '개념'], ['quizzes', '🎯', '퀴즈'], ['stocks', '📈', '증시'], ['realty', '🏢', '부동산'], ['notes', '📒', '노트']];
+const TABS = [['home', '🏠', '홈'], ['news', '📰', '경제'], ['stocks', '📈', '증시'], ['realty', '🏢', '부동산'], ['concepts', '💡', '개념'], ['notes', '📒', '노트']];
 function addTab(view){
   document.querySelector('.tabbar')?.remove();
   if (!TABS.some(t => t[0] === view)) return;
@@ -213,35 +217,45 @@ function wire(){
 }
 const getA = id => DATA.articles.find(a => a.id === id);
 
-/* ---------- 홈 ---------- */
+/* ---------- 홈: 경제 / 증시 / 부동산을 바로 보여줌 ---------- */
+const HOME_TABS = [['news', '📰 경제'], ['stocks', '📈 증시'], ['realty', '🏢 부동산']];
 function home(){
   const p = profile();
   const today = kstDay();
   const doneToday = Object.values(p.done).filter(d => d === today).length;
+  const tab = HOME_TABS.some(t => t[0] === store.get('hometab', 'news')) ? store.get('hometab', 'news') : 'news';
+  const item = { news: 'article', stocks: 'stock', realty: 'realtyItem' }[tab];
+  const rows = tab === 'news' ? (DATA.articles || []) : (DATA[tab] || []).filter(a => a.kind !== 'warn');
+  const card = a => `<button class="news" data-go="${item}" data-arg="${esc(a.id)}">
+      ${p.done[a.id] ? '<span class="done-badge">✔ 학습 완료</span>' : ''}
+      <span class="tag ${a.kind === 'warn' ? 'warn' : ''}">${esc(tab === 'news' ? (a.sample ? '샘플' : a.rank ? '🔥 조회수 ' + a.rank + '위' : '오늘의 이슈') : a.kindLabel || '')}</span>${tab !== 'news' && a.summary ? '<span class="tag lesson">📝 요약·퀴즈</span>' : ''}
+      <div class="src">${esc(a.source || '')} ${a.pubDate ? '· ' + esc(a.pubDate.slice(5, 10).replace('-', '/')) : ''}</div>
+      <h3>${esc(a.title)}</h3>${a.question && tab === 'news' ? `<div class="q">${esc(a.question)}</div>` : ''}</button>`;
   $app.innerHTML = `
   <div class="wrap">
-    <div class="hero">
+    <div class="hero slim">
       <button class="gear" data-gear aria-label="설정">⚙️</button><div class="bunny">🐰</div>
       <h2>지원씨의 부자랜드</h2>
-      <p>뉴스 한 편으로 경제 근육 키우기</p>
       <div class="stats">
         <div class="stat">🔥 연속 학습<b>${p.streak}일</b></div>
         <div class="stat">🪙 부자 포인트<b>${p.points}</b></div>
         <div class="stat">✅ 오늘 완료<b>${doneToday}편</b></div>
       </div>
     </div>
+    <div class="seg homeseg">${HOME_TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="date">${esc(DATA.updated ? DATA.updated.slice(0, 10) + ' 업데이트' : '')}${tab === 'news' && DATA.sortedBy === 'views' ? ' · 🔥 조회수 순' : ' · 최신순'}</div>
+    ${rows.slice(0, 6).map(card).join('') || '<div class="empty">아직 기사가 없어요. 다음 자동 업데이트(매일 아침) 후 나타나요</div>'}
+    ${rows.length > 6 || tab !== 'news' ? `<button class="cta ghost" data-go="${tab}" style="margin-bottom:12px">${HOME_TABS.find(t => t[0] === tab)[1]} 전체 보기 →</button>` : ''}
     <div class="menu">
-      <button class="wide" data-go="news"><span class="em">📰</span><b>데일리 경제뉴스</b><small>오늘의 대표 경제기사 · 요약 · 학습</small></button>
-      <button data-go="concepts"><span class="em">💡</span><b>오늘의 경제개념</b><small>개념 정리 + 미니퀴즈</small></button>
+      <button data-go="concepts"><span class="em">💡</span><b>오늘의 개념</b><small>개념 정리 + 미니퀴즈</small></button>
       <button data-go="quizzes"><span class="em">🎯</span><b>퀴즈</b><small>풀고 보상 받기</small></button>
       <button data-go="videos"><span class="em">▶️</span><b>관련 영상</b><small>유튜브로 더 알아보기</small></button>
       <button data-go="rewards"><span class="em">🏆</span><b>내 보상</b><small>${level(p.points)}</small></button>
-      <button class="wide" data-go="stocks"><span class="em">📈</span><b>증시</b><small>시황 · 실적·공시 · 주의 기사 구분해서 보기</small></button>
-      <button class="wide" data-go="realty"><span class="em">🏢</span><b>부동산</b><small>정책·세금 · 시세 · 청약·공급 기사 구분해서 보기</small></button>
-      <button class="wide" data-go="notes"><span class="em">📒</span><b>내 경제노트 · 오답노트</b><small>메모 ${notesAll().length}개 · 오답 ${wrongsAll().length}개 · 백업</small></button>
+      <button class="wide" data-go="notes"><span class="em">📒</span><b>경제·증시·부동산 노트 · 오답노트</b><small>메모 ${notesAll().length}개 · 오답 ${wrongsAll().length}개 · 백업</small></button>
     </div>
   </div>`;
   wire();
+  $app.querySelectorAll('.homeseg button').forEach(b => b.onclick = () => { store.set('hometab', b.dataset.t); home(); });
 }
 
 /* ---------- 뉴스 목록 ---------- */
@@ -324,7 +338,7 @@ function sectionItem(key, id){
   wire();
   if (a.summary?.length) document.getElementById('stgo').onclick = () => startLesson(a);
   const ta = document.getElementById('stta'), sv = document.getElementById('stsv'); let t;
-  ta.oninput = () => { clearTimeout(t); t = setTimeout(() => { upsertNote(nkey, { aid: a.id, term: C.noteTerm, title: a.title, text: ta.value }); sv.textContent = ta.value.trim() ? '저장됨 ✓' : ''; }, 500); };
+  ta.oninput = () => { clearTimeout(t); t = setTimeout(() => { upsertNote(nkey, { aid: a.id, cat: catOfId(a.id), term: C.noteTerm, title: a.title, text: ta.value }); sv.textContent = ta.value.trim() ? '저장됨 ✓' : ''; }, 500); };
 }
 const stocks = () => section('stocks'), stock = id => sectionItem('stocks', id);
 const realty = () => section('realty'), realtyItem = id => sectionItem('realty', id);
@@ -393,22 +407,22 @@ function stepConcept(){
     <div class="concept">${c.level ? `<div class="lvl">${'★'.repeat(c.level)}${'☆'.repeat(3 - c.level)} 난이도 ${['기초', '중급', '심화'][c.level - 1] || ''}</div>` : ''}<h3>${esc(c.term)}</h3>${esc(c.explain)}
       ${c.example ? `<div class="ex">💬 예를 들면: ${esc(c.example)}</div>` : ''}
       ${c.lens ? `<div class="ex lens">📰 뉴스 읽는 법: ${esc(c.lens)}</div>` : ''}</div>
+    ${c.note?.length ? `<div class="section-h">✏️ 노트에 적어보세요</div><div class="note-card">${c.note.map((n, i) => `${'①②③④⑤'[i] || '•'} ${esc(n)}`).join('<br>')}</div>` : ''}
+    <div class="memo"><div class="section-h" style="margin-top:0">📒 내 ${CATS[catOfId(L.a.id)].label}노트</div>
+      <textarea id="memo" rows="4" maxlength="1000" placeholder="오늘 배운 걸 내 말로 적어보세요"></textarea>
+      <div class="memo-bar">${c.note?.length ? '<button class="mini-btn" id="fill">✏️ 추천 노트 가져오기</button>' : '<span></span>'}<span id="saved"></span></div></div>
     <div class="ai"><div class="section-h" style="margin-top:0">🤖 궁금한 것 물어보기</div>
       <div class="aichips"><button data-q="이 개념을 더 쉽게 설명해줘">더 쉽게</button><button data-q="실생활 예시를 하나 더 들어줘">예시 더</button><button data-q="이 뉴스에서 이 개념이 어떻게 연결되는지 알려줘">뉴스와 연결</button></div>
       <div id="aithread"></div>
       <textarea id="aiq" rows="2" maxlength="300" placeholder="궁금한 걸 적어보세요 (예: 금리가 오르면 왜 주가가 떨어져요?)"></textarea>
       <div class="aibar"><span id="aihint">${getKey() ? '' : '🔑 ⚙️ 설정에서 무료 Gemini 키를 먼저 넣어주세요'}</span><button class="mini-btn on" id="aisend">질문하기</button></div></div>
-    ${c.note?.length ? `<div class="section-h">✏️ 노트에 적어보세요</div><div class="note-card">${c.note.map((n, i) => `${'①②③④⑤'[i] || '•'} ${esc(n)}`).join('<br>')}</div>` : ''}
-    <div class="memo"><div class="section-h" style="margin-top:0">📒 내 경제노트</div>
-      <textarea id="memo" rows="4" maxlength="1000" placeholder="오늘 배운 걸 내 말로 적어보세요"></textarea>
-      <div class="memo-bar">${c.note?.length ? '<button class="mini-btn" id="fill">✏️ 추천 노트 가져오기</button>' : '<span></span>'}<span id="saved"></span></div></div>
     ${L.a.miniQuiz ? `<div class="mini"><span class="lbl">미니 퀴즈</span><div id="mq"></div></div>` : ''}`;
   if (L.a.miniQuiz) renderQuiz(document.getElementById('mq'), L.a.miniQuiz, { count: false, inline: true });
   /* 메모: 자동 저장 */
   const key = 'a:' + L.a.id, ta = document.getElementById('memo'), saved = document.getElementById('saved');
   ta.value = notesAll().find(x => x.key === key)?.text || '';
   let tm;
-  const save = () => { upsertNote(key, { aid: L.a.id, term: c.term, title: L.a.title, text: ta.value }); saved.textContent = ta.value.trim() ? '저장됨 ✓' : ''; };
+  const save = () => { upsertNote(key, { aid: L.a.id, cat: catOfId(L.a.id), term: c.term, title: L.a.title, text: ta.value }); saved.textContent = ta.value.trim() ? '저장됨 ✓' : ''; };
   ta.oninput = () => { saved.textContent = '입력 중…'; clearTimeout(tm); tm = setTimeout(save, 500); };
   ta.onblur = save;
   const fill = document.getElementById('fill');
@@ -564,10 +578,13 @@ function videos(){
   wire();
 }
 /* ---------- 내 노트 모아보기 (메모 | 오답노트) ---------- */
+let noteTab = 'econ';
 function notes(startTab){
-  let tab = startTab === 'wrong' ? 'wrong' : 'memo', filter = '', editing = null;
-  const seg = () => `<div class="seg"><button data-tab="memo" class="${tab === 'memo' ? 'on' : ''}">📒 내 메모 ${notesAll().length}</button><button data-tab="wrong" class="${tab === 'wrong' ? 'on' : ''}">❌ 오답노트 ${wrongsAll().length}</button></div>`;
-  const wireSeg = () => $app.querySelectorAll('.seg button').forEach(b => b.onclick = () => { tab = b.dataset.tab; editing = null; draw(); window.scrollTo(0, 0); });
+  if (startTab === 'wrong' || CATS[startTab]) noteTab = startTab; else if (noteTab === 'wrong') noteTab = 'econ';
+  let tab = noteTab, filter = '', editing = null;
+  const catNotes = c => notesAll().filter(n => noteCat(n) === c);
+  const seg = () => `<div class="seg nseg">${Object.entries(CATS).map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${v.icon} ${v.label}노트 ${catNotes(k).length}</button>`).join('')}<button data-tab="wrong" class="${tab === 'wrong' ? 'on' : ''}">❌ 오답 ${wrongsAll().length}</button></div>`;
+  const wireSeg = () => $app.querySelectorAll('.seg button').forEach(b => b.onclick = () => { tab = noteTab = b.dataset.tab; editing = null; draw(); window.scrollTo(0, 0); });
   const gear = '<button class="icon-btn" data-gear aria-label="설정">⚙️</button>';
   const drawWrong = () => {
     const list = wrongsAll().sort((a, b) => b.ts - a.ts);
@@ -584,7 +601,7 @@ function notes(startTab){
     $app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('이 오답을 삭제할까요?')){ store.set('wrongs', wrongsAll().filter(x => x.k !== b.dataset.del)); draw(); } });
   };
   const drawMemo = () => {
-    const list = notesAll().filter(n => !filter || (n.text + (n.term || '') + (n.title || '')).includes(filter)).sort((a, b) => b.ts - a.ts);
+    const list = catNotes(tab).filter(n => !filter || (n.text + (n.term || '') + (n.title || '')).includes(filter)).sort((a, b) => b.ts - a.ts);
     const card = n => editing === n.key ? `
       <div class="ncard"><textarea class="ned" rows="5" maxlength="1000" data-k="${esc(n.key)}">${esc(n.text)}</textarea>
         <div class="nbtns"><button class="mini-btn" data-act="cancel">취소</button><button class="mini-btn on" data-act="save" data-k="${esc(n.key)}">저장</button></div></div>` : `
@@ -592,12 +609,12 @@ function notes(startTab){
         ${n.title ? `<div class="src">📰 ${esc(n.title)}</div>` : ''}
         <div class="ntext">${esc(n.text)}</div>
         <div class="nbtns"><button class="mini-btn" data-act="edit" data-k="${esc(n.key)}">수정</button><button class="mini-btn" data-act="del" data-k="${esc(n.key)}">삭제</button></div></div>`;
-    const newBox = editing === 'new' ? `<div class="ncard"><textarea class="ned" id="newta" rows="5" maxlength="1000" placeholder="자유롭게 경제 메모를 적어보세요"></textarea>
+    const newBox = editing === 'new' ? `<div class="ncard"><textarea class="ned" id="newta" rows="5" maxlength="1000" placeholder="자유롭게 ${CATS[tab].label} 메모를 적어보세요"></textarea>
         <div class="nbtns"><button class="mini-btn" data-act="cancel">취소</button><button class="mini-btn on" data-act="savenew">저장</button></div></div>` : '';
-    $app.innerHTML = `<div class="top"><h1>내 경제노트</h1>${gear}<button class="pill" id="addn">+ 새 메모</button></div>
+    $app.innerHTML = `<div class="top"><h1>내 ${CATS[tab].label}노트</h1>${gear}<button class="pill" id="addn">+ 새 메모</button></div>
       <div class="wrap">${seg()}<input class="nsearch" id="ns" type="search" placeholder="🔍 메모 검색" value="${esc(filter)}">${newBox}
-      ${list.map(card).join('') || (editing ? '' : '<div class="empty">아직 메모가 없어요<br>오늘의 개념 화면에서 적거나 + 새 메모를 눌러보세요</div>')}
-      ${notesAll().length ? '<button class="cta ghost" id="copyall" style="margin-top:6px">📋 전체 메모 복사</button>' : ''}
+      ${list.map(card).join('') || (editing ? '' : `<div class="empty">아직 ${CATS[tab].label} 메모가 없어요<br>학습 중 개념 화면에서 적거나 + 새 메모를 눌러보세요</div>`)}
+      ${catNotes(tab).length ? `<button class="cta ghost" id="copyall" style="margin-top:6px">📋 ${CATS[tab].label}노트 전체 복사</button>` : ''}
       <button class="cta ghost" data-gear style="margin-top:10px">💾 메모·오답 백업 / 복원</button></div>`;
     addTab('notes'); wireSeg();
     document.getElementById('addn').onclick = () => { editing = 'new'; draw(); document.getElementById('newta')?.focus(); };
@@ -605,7 +622,7 @@ function notes(startTab){
     ns.oninput = () => { filter = ns.value.trim(); const pos = ns.selectionStart; draw(); const e = document.getElementById('ns'); e.focus(); e.setSelectionRange(pos, pos); };
     const ca = document.getElementById('copyall');
     if (ca) ca.onclick = async () => {
-      const txt = notesAll().sort((a, b) => b.ts - a.ts).map(n => `■ ${n.term || '자유 메모'} (${fmtDate(n.ts)})\n${n.text}`).join('\n\n');
+      const txt = catNotes(tab).sort((a, b) => b.ts - a.ts).map(n => `■ ${n.term || '자유 메모'} (${fmtDate(n.ts)})\n${n.text}`).join('\n\n');
       try { await navigator.clipboard.writeText(txt); ca.textContent = '복사됐어요 ✓'; } catch { ca.textContent = '복사 실패 — 직접 선택해 주세요'; }
     };
     $app.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
@@ -614,7 +631,7 @@ function notes(startTab){
       else if (act === 'cancel'){ editing = null; draw(); }
       else if (act === 'del'){ if (confirm('이 메모를 삭제할까요?')){ upsertNote(k, { text: '' }); draw(); } }
       else if (act === 'save'){ upsertNote(k, { text: $app.querySelector(`textarea[data-k="${CSS.escape(k)}"]`).value }); editing = null; draw(); }
-      else if (act === 'savenew'){ const t = document.getElementById('newta').value; if (t.trim()) upsertNote('f:' + Date.now(), { text: t }); editing = null; draw(); }
+      else if (act === 'savenew'){ const t = document.getElementById('newta').value; if (t.trim()) upsertNote('f:' + Date.now(), { cat: tab, text: t }); editing = null; draw(); }
     });
   };
   const draw = () => tab === 'wrong' ? drawWrong() : drawMemo();

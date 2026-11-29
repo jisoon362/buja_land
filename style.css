@@ -206,3 +206,10 @@ button:active,.news:active,.choice:active,.menu button:active{transform:scale(.9
 .tipcard.sum ul{margin:6px 0 0;padding-left:18px}
 .stk .done-badge{float:right}
 .wrap.article:has(#stgo){padding-bottom:90px}
+
+/* 첫 화면·노트 분야 탭 */
+.hero.slim{padding-top:14px;padding-bottom:14px}
+.hero.slim h2{margin:2px 0 8px}
+.homeseg button,.nseg button{font-size:calc(14px*var(--fs,1));padding:10px 4px;white-space:nowrap}
+.nseg{overflow-x:auto}
+.nseg button{flex:1 0 auto;font-size:calc(12.5px*var(--fs,1));padding:9px 8px}
