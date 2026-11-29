@@ -78,7 +78,7 @@ async function gemini(article){
   const prompt = `당신은 사회초년생에게 경제를 가르치는 친절한 선생님입니다. 아래 한국 경제기사 정보로 학습 콘텐츠를 JSON으로만 만드세요(설명·코드블록 금지).
 제목: ${article.title}
 도입부: ${article.lead}
-${article.stock ? '※ 증시 기사입니다. 주식 초보자가 기사를 읽는 힘(시황·실적·공시·지표 해석)을 기르는 데 초점을 두고, 특정 종목의 매수·매도·목표가를 권유하는 표현은 절대 쓰지 마세요. 개념은 PER·PBR·배당·공매도·ETF·시가총액·영업이익·수급 등 증시 용어 중에서 고르세요.\n' : ''}
+${article.hint ? '※ ' + article.hint + '\n' : ''}
 
 스키마:
 {"question":"이 이슈를 한 줄 질문으로(예: 왜 ~했을까?)",
@@ -242,23 +242,43 @@ for (const [i, a] of picks.entries()){
   console.log('✔', base.title);
 }
 
-// ── 증시 탭: 증권 섹션 기사를 모아 종류별로 분류 (학습·AI 호출 없이 도입부만 저장) ──
-const STOCK_FEEDS = [
-  { source: '한국경제', url: 'https://www.hankyung.com/feed/finance' },
-  { source: '매일경제', url: 'https://www.mk.co.kr/rss/50200011/' },
-];
-const STOCK_KW = /증시|코스피|코스닥|주가|주식|종목|상장|공모|IPO|배당|시총|시가총액|외국인|기관|개인|순매수|순매도|공매도|ETF|증권|실적|영업이익|목표주가|리포트|나스닥|다우|S&P|뉴욕증시|환율|금리|반도체|2차전지|바이오|테마/;
-const STOCK_NOT = /연예|배우|가수|아이돌|드라마|예능|맛집|야구|축구|골프|농구|배구|운세|사건사고|화재|교통사고|부고|인사|부음/;
-// 기사 종류: 믿고 볼 것(시황·실적·공시) / 참고(리포트·해외·업종) / 주의(급등·테마·추천 같은 자극적 제목)
-const stockKind = t =>
-  /급등|상한가|테마주|추천|대박|폭등|줍줍|수혜주|올라탈|지금\s*사|\d+배\s*(?:뛴|올)/.test(t) && !/증시|코스피|코스닥|지수/.test(t.slice(0, 12)) ? { k: 'warn', label: '⚠️ 주의 기사' }
-  : /마감|장중|개장|출발|시황|코스피|코스닥|마켓|뉴욕증시|나스닥|다우|S&P/.test(t) ? { k: 'market', label: '📊 시황' }
-  : /실적|영업이익|영업익|매출|분기|공시|잠정|흑자|적자|배당|자사주|유상증자|무상증자|상장|IPO|공모/.test(t) ? { k: 'earn', label: '🏢 실적·공시' }
-  : /목표주가|목표가|리포트|투자의견|커버리지|애널리스트/.test(t) ? { k: 'report', label: '📑 리포트(참고)' }
-  : { k: 'etc', label: '📰 업종·이슈' };
-async function stockNaver(){
+// ── 증시·부동산 탭: 섹션 기사를 모아 종류별로 분류하고, 주의 기사를 뺀 기사에 요약·개념·퀴즈·영상을 붙인다 ──
+const NOT_SECTION = /연예|배우|가수|아이돌|드라마|예능|맛집|야구|축구|골프|농구|배구|운세|사건사고|화재|교통사고|부고|인사|부음/;
+const SECTIONS = {
+  stocks: {
+    name: '증시', icon: '📈', idp: 's', lessons: Number(process.env.STOCK_LESSONS || 20), naver: '258',
+    feeds: [{ source: '한국경제', url: 'https://www.hankyung.com/feed/finance' }, { source: '매일경제', url: 'https://www.mk.co.kr/rss/50200011/' }],
+    kw: /증시|코스피|코스닥|주가|주식|종목|상장|공모|IPO|배당|시총|시가총액|외국인|기관|개인|순매수|순매도|공매도|ETF|증권|실적|영업이익|목표주가|리포트|나스닥|다우|S&P|뉴욕증시|환율|금리|반도체|2차전지|바이오|테마/,
+    core: /증시|주가|코스피|코스닥|종목|상장|공모|실적/,
+    kind: t =>
+      /급등|상한가|테마주|추천|대박|폭등|줍줍|수혜주|올라탈|지금\s*사|\d+배\s*(?:뛴|올)/.test(t) && !/증시|코스피|코스닥|지수/.test(t.slice(0, 12)) ? ['warn', '⚠️ 주의 기사']
+      : /마감|장중|개장|출발|시황|코스피|코스닥|마켓|뉴욕증시|나스닥|다우|S&P/.test(t) ? ['market', '📊 시황']
+      : /실적|영업이익|영업익|매출|분기|공시|잠정|흑자|적자|배당|자사주|유상증자|무상증자|상장|IPO|공모/.test(t) ? ['earn', '🏢 실적·공시']
+      : /목표주가|목표가|리포트|투자의견|커버리지|애널리스트/.test(t) ? ['report', '📑 리포트(참고)']
+      : ['etc', '📰 업종·이슈'],
+    rank: { market: 0, earn: 1, etc: 2, report: 3 },
+    pool: /자사주|PER|PBR|배당|공매도|ETF|코스피|시가총액|영업이익률|기업공개|IPO|반도체|AI 투자|가상자산|신용등급/,
+    hint: '증시 기사입니다. 주식 초보자가 기사를 읽는 힘(시황·실적·공시·지표 해석)을 기르는 데 초점을 두고, 특정 종목의 매수·매도·목표가를 권유하는 표현은 절대 쓰지 마세요. 개념은 PER·PBR·배당·공매도·ETF·시가총액·영업이익·수급 등 증시 용어 중에서 고르세요.',
+  },
+  realty: {
+    name: '부동산', icon: '🏢', idp: 'r', lessons: Number(process.env.REALTY_LESSONS || 14), naver: '260',
+    feeds: [{ source: '한국경제', url: 'https://www.hankyung.com/feed/realestate' }, { source: '매일경제', url: 'https://www.mk.co.kr/rss/50300009/' }],
+    kw: /부동산|아파트|집값|분양|청약|전세|월세|매매|재건축|재개발|주택|주담대|공급|입주|미분양|임대|토지|상가|오피스텔|종부세|양도세|취득세|보유세|공시가|정비사업|LTV|DSR|실거래|호가|신고가|갭투자|국토부|국토교통부|임차|보증금|리츠|건설사|시행사|PF|대출/,
+    core: /부동산|아파트|집값|분양|청약|전세|월세|재건축|재개발|주택|주담대|입주|미분양|공시가|국토/,
+    kind: t =>
+      /폭등|폭락|영끌|패닉|난리|역대급|줍줍|지금\s*(?:안\s*)?사|대박|로또|벼락|\d+억\s*(?:뛴|올|껑충)|불패|막차/.test(t) ? ['warn', '⚠️ 주의 기사']
+      : /정부|국토부|국토교통부|대책|규제|세제|세금|종부세|양도세|취득세|보유세|공시가격|DSR|LTV|스트레스|금융위|법안|개정|시행|완화|강화|대출/.test(t) ? ['policy', '🏛️ 정책·세금']
+      : /분양|청약|입주|경쟁률|당첨|모집|미분양|공급|착공|인허가|재건축|재개발|정비|리모델링|이주|조합|분담금/.test(t) ? ['sale', '🏗️ 청약·공급·정비']
+      : /집값|매매|전세|월세|실거래|거래량|상승|하락|시세|호가|신고가|가격|주간|아파트값|전셋값/.test(t) ? ['market', '📈 시장·시세']
+      : ['etc', '📰 이슈'],
+    rank: { policy: 0, sale: 1, market: 2, etc: 3 },
+    pool: /청약|전세|주담대|재건축|취득세|미분양|실거래|갭투자|DSR|공시가격|기준금리/,
+    hint: '부동산 기사입니다. 부동산 초보자가 정책·세금·시세·청약·대출 기사를 읽는 힘을 기르는 데 초점을 두고, 특정 지역·단지의 매수·매도·투자를 권유하는 표현은 절대 쓰지 마세요. 개념은 청약, 전세·전세가율, 주담대 금리, 재건축·재개발, 취득세·양도세, 미분양·공급, 실거래가·호가, 갭투자, DSR·LTV 등 부동산 용어 중에서 고르세요.',
+  },
+};
+async function naverSection(cfg){
   const out = [];
-  for (const url of ['https://news.naver.com/breakingnews/section/101/258', 'https://news.naver.com/section/101']){
+  for (const url of [`https://news.naver.com/breakingnews/section/101/${cfg.naver}`, 'https://news.naver.com/section/101']){
     try {
       const html = await getText(url);
       const links = [...new Set([...html.matchAll(/https:\/\/n\.news\.naver\.com\/(?:mnews\/)?article\/(\d{3})\/(\d{6,})/g)].map(m => `https://n.news.naver.com/article/${m[1]}/${m[2]}`))].slice(0, 18);
@@ -270,13 +290,13 @@ async function stockNaver(){
         } catch {}
       }
       if (out.length >= 5) break;
-    } catch (e) { console.warn('증시 네이버 실패', url, e.message); }
+    } catch (e) { console.warn(`${cfg.name} 네이버 실패`, url, e.message); }
   }
   return out;
 }
-async function collectStocks(){
-  const all = [...(await Promise.all(STOCK_FEEDS.map(readFeed))).flat(), ...(await stockNaver())];
-  const okTxt = a => !STOCK_NOT.test(a.title) && (STOCK_KW.test(a.title) || (STOCK_KW.test(a.desc || '') && /증시|주가|코스피|코스닥|종목|상장|공모|실적/.test(a.title + (a.desc || ''))));
+async function collectSection(cfg){
+  const all = [...(await Promise.all(cfg.feeds.map(readFeed))).flat(), ...(await naverSection(cfg))];
+  const okTxt = a => !NOT_SECTION.test(a.title) && (cfg.kw.test(a.title) || (cfg.kw.test(a.desc || '') && cfg.core.test(a.title + (a.desc || ''))));
   const seenS = new Set(); const pool = [];
   for (const a of all.filter(okTxt).sort((x, y) => isPref(x) - isPref(y) || +new Date(y.pubDate) - +new Date(x.pubDate))){
     const k = a.title.replace(/\s/g, '').slice(0, 16); if (seenS.has(k) || a.link.includes('news.google.com')) continue; seenS.add(k); pool.push(a);
@@ -284,31 +304,33 @@ async function collectStocks(){
   }
   const items = [];
   for (const [i, a] of pool.entries()){
-    const lead = await leadOf(a); const kind = stockKind(a.title);
-    items.push({ id: `s${TODAY}-${i + 1}`, title: a.title, source: a.source, link: a.link, pubDate: a.pubDate, lead, kind: kind.k, kindLabel: kind.label });
+    const lead = await leadOf(a); const [k, label] = cfg.kind(a.title);
+    items.push({ id: `${cfg.idp}${TODAY}-${i + 1}`, title: a.title, source: a.source, link: a.link, pubDate: a.pubDate, lead, kind: k, kindLabel: label });
   }
   return items;
 }
-// 증시 기사 중 일부(주의 기사 제외)에도 요약·개념·퀴즈·영상을 붙인다 — 뉴스와 같은 학습 흐름
-const STOCK_POOL = BANK.filter(c => /자사주|PER|PBR|배당|공매도|ETF|코스피|시가총액|영업이익률|기업공개|IPO|반도체|AI 투자|가상자산|신용등급/.test(c.term));
-async function stockLessons(list){
-  const rankK = { market: 0, earn: 1, etc: 2, report: 3 };
-  const targets = list.filter(x => x.kind !== 'warn' && !x.summary).sort((x, y) => (rankK[x.kind] ?? 9) - (rankK[y.kind] ?? 9)).slice(0, Number(process.env.STOCK_LESSONS || 20));
-  for (const [i, x] of targets.entries()){
+async function sectionLessons(cfg, list){
+  const poolC = BANK.filter(c => cfg.pool.test(c.term));
+  const targets = list.filter(x => x.kind !== 'warn' && !x.summary).sort((x, y) => (cfg.rank[x.kind] ?? 9) - (cfg.rank[y.kind] ?? 9)).slice(0, cfg.lessons);
+  for (const x of targets){
     if (process.env.GEMINI_API_KEY) await sleep(7000);
-    const art = { title: x.title, lead: x.lead || x.title, stock: true };
-    const ai = (await gemini(art)) || fromBank(art, STOCK_POOL.length >= 3 ? STOCK_POOL : BANK);
+    const art = { title: x.title, lead: x.lead || x.title, hint: cfg.hint };
+    const ai = (await gemini(art)) || fromBank(art, poolC.length >= 3 ? poolC : BANK);
     Object.assign(x, { question: ai.question || '', summary: ai.summary?.length ? ai.summary : [x.lead || x.title], concept: ai.concept || null,
       miniQuiz: ai.miniQuiz || null, quiz: ai.quiz || [], searchQuery: ai.searchQuery || x.title });
     x.videos = await youtubeSearch(x.searchQuery); x.searchQueries = [x.searchQuery, x.title + ' 해설'];
-    console.log('📈', x.title);
+    console.log(cfg.icon, x.title);
   }
 }
-let stocks = [];
-try { stocks = await collectStocks(); } catch (e) { console.warn('증시 수집 실패', e.message); }
-if (!stocks.length){ try { stocks = JSON.parse(readFileSync('data/news.json', 'utf8')).stocks || []; console.warn('증시 기사를 못 가져와 이전 목록을 유지합니다.'); } catch {} }
-try { await stockLessons(stocks); } catch (e) { console.warn('증시 학습 생성 실패', e.message); }
-console.log(`증시 기사: ${stocks.length}건`);
+const sections = {};
+for (const [key, cfg] of Object.entries(SECTIONS)){
+  let list = [];
+  try { list = await collectSection(cfg); } catch (e) { console.warn(`${cfg.name} 수집 실패`, e.message); }
+  if (!list.length){ try { list = JSON.parse(readFileSync('data/news.json', 'utf8'))[key] || []; console.warn(`${cfg.name} 기사를 못 가져와 이전 목록을 유지합니다.`); } catch {} }
+  try { await sectionLessons(cfg, list); } catch (e) { console.warn(`${cfg.name} 학습 생성 실패`, e.message); }
+  console.log(`${cfg.name} 기사: ${list.length}건`);
+  sections[key] = list;
+}
 
-writeFileSync('data/news.json', JSON.stringify({ updated: new Date().toISOString(), sortedBy: ranked.length ? 'views' : 'latest', history: HISTORY, stocks, articles }, null, 1));
+writeFileSync('data/news.json', JSON.stringify({ updated: new Date().toISOString(), sortedBy: ranked.length ? 'views' : 'latest', history: HISTORY, ...sections, articles }, null, 1));
 console.log(`저장 완료: ${articles.length}건`);
