@@ -226,11 +226,11 @@ function home(){
   const tab = HOME_TABS.some(t => t[0] === store.get('hometab', 'news')) ? store.get('hometab', 'news') : 'news';
   const item = { news: 'article', stocks: 'stock', realty: 'realtyItem' }[tab];
   const rows = tab === 'news' ? (DATA.articles || []) : (DATA[tab] || []).filter(a => a.kind !== 'warn');
-  const card = a => `<button class="news" data-go="${item}" data-arg="${esc(a.id)}">
+  const card = a => `<div class="news" role="button" tabindex="0" data-go="${item}" data-arg="${esc(a.id)}">
       ${p.done[a.id] ? '<span class="done-badge">✔ 학습 완료</span>' : ''}
       <span class="tag ${a.kind === 'warn' ? 'warn' : ''}">${esc(tab === 'news' ? (a.sample ? '샘플' : a.rank ? '🔥 조회수 ' + a.rank + '위' : '오늘의 이슈') : a.kindLabel || '')}</span>${tab !== 'news' && a.summary ? '<span class="tag lesson">📝 요약·퀴즈</span>' : ''}
       <div class="src">${esc(a.source || '')} ${a.pubDate ? '· ' + esc(a.pubDate.slice(5, 10).replace('-', '/')) : ''}</div>
-      <h3>${esc(a.title)}</h3>${a.question && tab === 'news' ? `<div class="q">${esc(a.question)}</div>` : ''}</button>`;
+      <h3>${esc(a.title)}</h3>${a.question && tab === 'news' ? `<div class="q">${esc(a.question)}</div>` : ''}</div>`;
   $app.innerHTML = `
   <div class="wrap">
     <div class="hero slim">
@@ -247,11 +247,11 @@ function home(){
     ${rows.slice(0, 6).map(card).join('') || '<div class="empty">아직 기사가 없어요. 다음 자동 업데이트(매일 아침) 후 나타나요</div>'}
     ${rows.length > 6 || tab !== 'news' ? `<button class="cta ghost" data-go="${tab}" style="margin-bottom:12px">${HOME_TABS.find(t => t[0] === tab)[1]} 전체 보기 →</button>` : ''}
     <div class="menu">
-      <button data-go="concepts"><span class="em">💡</span><b>오늘의 개념</b><small>개념 정리 + 미니퀴즈</small></button>
-      <button data-go="quizzes"><span class="em">🎯</span><b>퀴즈</b><small>풀고 보상 받기</small></button>
-      <button data-go="videos"><span class="em">▶️</span><b>관련 영상</b><small>유튜브로 더 알아보기</small></button>
-      <button data-go="rewards"><span class="em">🏆</span><b>내 보상</b><small>${level(p.points)}</small></button>
-      <button class="wide" data-go="notes"><span class="em">📒</span><b>경제·증시·부동산 노트 · 오답노트</b><small>메모 ${notesAll().length}개 · 오답 ${wrongsAll().length}개 · 백업</small></button>
+      <div role="button" tabindex="0" data-go="concepts"><span class="em">💡</span><b>오늘의 개념</b><small>개념 정리 + 미니퀴즈</small></div>
+      <div role="button" tabindex="0" data-go="quizzes"><span class="em">🎯</span><b>퀴즈</b><small>풀고 보상 받기</small></div>
+      <div role="button" tabindex="0" data-go="videos"><span class="em">▶️</span><b>관련 영상</b><small>유튜브로 더 알아보기</small></div>
+      <div role="button" tabindex="0" data-go="rewards"><span class="em">🏆</span><b>내 보상</b><small>${level(p.points)}</small></div>
+      <div role="button" tabindex="0" class="wide" data-go="notes"><span class="em">📒</span><b>경제·증시·부동산 노트 · 오답노트</b><small>메모 ${notesAll().length}개 · 오답 ${wrongsAll().length}개 · 백업</small></div>
     </div>
   </div>`;
   wire();
@@ -262,13 +262,13 @@ function home(){
 function news(){
   const p = profile();
   const list = DATA.articles.map(a => `
-    <button class="news" data-go="article" data-arg="${esc(a.id)}">
+    <div class="news" role="button" tabindex="0" data-go="article" data-arg="${esc(a.id)}">
       ${p.done[a.id] ? '<span class="done-badge">✔ 학습 완료</span>' : ''}
       <span class="tag">${esc(a.sample ? '샘플' : a.rank ? '🔥 조회수 ' + a.rank + '위' : '오늘의 이슈')}</span>
       <div class="src">${esc(a.source || '')} ${a.pubDate ? '· ' + esc(a.pubDate.slice(5, 10).replace('-', '/')) : ''}</div>
       <h3>${esc(a.title)}</h3>
       ${a.question ? `<div class="q">${esc(a.question)}</div>` : ''}
-    </button>`).join('');
+    </div>`).join('');
   $app.innerHTML = topbar('데일리 경제뉴스') + `<div class="wrap">
     <div class="date">${esc(DATA.updated ? DATA.updated.slice(0, 10) + ' 업데이트' : '')}${DATA.sortedBy === 'views' ? ' · 🔥 조회수 순' : DATA.sortedBy === 'latest' ? ' · 최신순' : ''}${DATA.sampleOnly ? ' · 샘플 데이터 (자동 수집 전)' : ''}</div>
     ${list || '<div class="empty">아직 기사가 없어요</div>'}</div>`;
@@ -304,11 +304,11 @@ function section(key){
     <div class="tipcard"><b>💡 ${C.title} 기사 읽는 법</b><ol>${C.tips.map(t => `<li>${t}</li>`).join('')}</ol></div>
     <div class="seg stseg">${C.tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}${cnt(k) ? ' ' + cnt(k) : ''}</button>`).join('')}</div>
     <div class="date">${esc(DATA.updated ? DATA.updated.slice(0, 10) + ' 업데이트' : '')} · 최신순</div>
-    ${list.map(a => `<button class="news stk" data-id="${esc(a.id)}">
+    ${list.map(a => `<div class="news stk" role="button" tabindex="0" data-id="${esc(a.id)}">
       ${profile().done[a.id] ? '<span class="done-badge">✔ 학습 완료</span>' : ''}
       <span class="tag ${a.kind === 'warn' ? 'warn' : ''}">${esc(a.kindLabel || '')}</span>${a.summary ? '<span class="tag lesson">📝 요약·퀴즈</span>' : ''}
       <div class="src">${esc(a.source || '')} ${a.pubDate ? '· ' + esc(a.pubDate.slice(5, 10).replace('-', '/')) : ''}</div>
-      <h3>${esc(a.title)}</h3></button>`).join('') || '<div class="empty">' + (all.length ? '이 분류의 기사가 아직 없어요' : `${C.title} 기사가 아직 없어요. 다음 자동 업데이트(매일 아침) 후 나타나요`) + '</div>'}
+      <h3>${esc(a.title)}</h3></div>`).join('') || '<div class="empty">' + (all.length ? '이 분류의 기사가 아직 없어요' : `${C.title} 기사가 아직 없어요. 다음 자동 업데이트(매일 아침) 후 나타나요`) + '</div>'}
     <div class="section-h">🔎 사실 확인 바로가기</div>
     ${C.links.map(([t, u, d]) => `<a class="linkbtn stlink" target="_blank" rel="noopener" href="${u}"><b>${t}</b><small>${d}</small></a>`).join('')}
     <div class="note" style="margin-top:12px">${C.disclaimer}</div>
@@ -485,10 +485,10 @@ function renderQuiz(el, q, opt){
       <button class="cta ghost" id="reset" style="margin-top:6px">다시 고르기</button><button class="cta" id="ck" style="margin-top:10px" disabled>정답 확인</button>`;
     const pool = el.querySelector('#pool'), seq = el.querySelector('#seq'), ck = el.querySelector('#ck');
     const draw = () => {
-      pool.innerHTML = shuffled.map((o, k) => `<button class="choice ${order.includes(k) ? 'picked' : ''}" data-k="${k}" ${order.includes(k) ? 'disabled' : ''}><span class="n">${order.includes(k) ? order.indexOf(k) + 1 : '·'}</span>${esc(o.t)}</button>`).join('');
+      pool.innerHTML = shuffled.map((o, k) => `<div class="choice ${order.includes(k) ? 'picked' : ''}" role="button" tabindex="0" data-k="${k}" ${order.includes(k) ? 'disabled' : ''}><span class="n">${order.includes(k) ? order.indexOf(k) + 1 : '·'}</span>${esc(o.t)}</div>`).join('');
       seq.innerHTML = order.length ? order.map((k, n) => `<span class="chipx">${n + 1}. ${esc(shuffled[k].t.slice(0, 14))}…</span>`).join('') : '<span style="color:#6b7a99;font-size:calc(13px*var(--fs,1))">아래 보기를 순서대로 눌러주세요</span>';
       ck.disabled = order.length !== shuffled.length;
-      pool.querySelectorAll('button').forEach(b => b.onclick = () => { if (locked) return; order.push(+b.dataset.k); draw(); });
+      pool.querySelectorAll('.choice').forEach(b => b.onclick = () => { if (locked || b.hasAttribute('disabled')) return; order.push(+b.dataset.k); draw(); });
     };
     el.querySelector('#reset').onclick = () => { if (!locked) { order.length = 0; draw(); } };
     ck.onclick = () => { const ok = order.every((k, n) => shuffled[k].i === n); finish(ok); };
@@ -497,11 +497,11 @@ function renderQuiz(el, q, opt){
   }
   const ord = q.choices.map((_, i) => i).sort(() => Math.random() - 0.5);   // 보기 위치를 매번 섞음 (data-i는 원래 번호)
   el.innerHTML = `<div class="qtext">${esc(q.q)}</div>` +
-    ord.map((oi, pos) => `<button class="choice" data-i="${oi}"><span class="n">${pos + 1}</span>${esc(q.choices[oi])}</button>`).join('');
+    ord.map((oi, pos) => `<div class="choice" role="button" tabindex="0" data-i="${oi}"><span class="n">${pos + 1}</span>${esc(q.choices[oi])}</div>`).join('');
   el.querySelectorAll('.choice').forEach(b => b.onclick = () => {
     if (locked) return;
     const i = +b.dataset.i, ok = i === q.answer;
-    el.querySelectorAll('.choice').forEach(x => { x.disabled = true; if (+x.dataset.i === q.answer) x.classList.add('right'); });
+    el.querySelectorAll('.choice').forEach(x => { x.setAttribute('disabled', ''); if (+x.dataset.i === q.answer) x.classList.add('right'); });
     if (!ok) b.classList.add('wrong');
     finish(ok);
   });
@@ -557,8 +557,8 @@ function stepDone(){
 /* ---------- 오늘의 개념 모아보기 ---------- */
 function concepts(){
   const list = DATA.articles.filter(a => a.concept).map(a => `
-    <button class="news" data-arg="${esc(a.id)}"><span class="tag">💡 오늘의 개념</span><h3>${esc(a.concept.term)}</h3>
-    <div class="src">${esc(a.title)}</div></button>`).join('');
+    <div class="news" role="button" tabindex="0" data-arg="${esc(a.id)}"><span class="tag">💡 오늘의 개념</span><h3>${esc(a.concept.term)}</h3>
+    <div class="src">${esc(a.title)}</div></div>`).join('');
   $app.innerHTML = topbar('오늘의 경제개념') + `<div class="wrap">${list || '<div class="empty">개념이 아직 없어요</div>'}</div>`;
   wire();
   $app.querySelectorAll('.news').forEach(b => b.onclick = () => startLesson(getA(b.dataset.arg), 'concept'));
@@ -566,7 +566,7 @@ function concepts(){
 /* ---------- 퀴즈 모아보기 ---------- */
 function quizzes(){
   const list = DATA.articles.filter(a => a.quiz?.length).map(a => `
-    <button class="news" data-arg="${esc(a.id)}"><span class="tag">🎯 퀴즈 ${a.quiz.length}문제</span><h3>${esc(a.title)}</h3></button>`).join('');
+    <div class="news" role="button" tabindex="0" data-arg="${esc(a.id)}"><span class="tag">🎯 퀴즈 ${a.quiz.length}문제</span><h3>${esc(a.title)}</h3></div>`).join('');
   $app.innerHTML = topbar('퀴즈') + `<div class="wrap">${list || '<div class="empty">퀴즈가 아직 없어요</div>'}</div>`;
   wire();
   $app.querySelectorAll('.news').forEach(b => b.onclick = () => startLesson(getA(b.dataset.arg), 'quiz'));
@@ -657,4 +657,13 @@ fetch('data/news.json?v=' + Date.now()).then(r => r.json()).catch(() => ({ artic
   history.replaceState({ view: 'home' }, '', location.pathname);
   render('home');
   if (v && v !== 'lesson' && v !== 'home') go(v, arg);
+});
+
+/* 텍스트 선택(드래그·길게 누르기) 허용: 선택 중에는 카드 클릭으로 화면이 넘어가지 않게 막고, div 버튼은 키보드로도 누를 수 있게 */
+document.addEventListener('click', e => {
+  const sel = window.getSelection && window.getSelection().toString().trim();
+  if (sel && e.target.closest && e.target.closest('[role="button"]')){ e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"]')){ e.preventDefault(); e.target.click(); }
 });

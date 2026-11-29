@@ -28,8 +28,8 @@ a{color:var(--blue-d)}
 .stat{flex:1;background:rgba(255,255,255,.2);border-radius:14px;padding:8px 10px;font-size:calc(12px*var(--fs,1))}
 .stat b{display:block;font-size:calc(18px*var(--fs,1))}
 .menu{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
-.menu button{background:var(--card);border-radius:20px;padding:18px 14px;text-align:left;box-shadow:0 2px 8px rgba(30,60,140,.08)}
-.menu button.wide{grid-column:span 2}
+.menu [role="button"]{background:var(--card);border-radius:20px;padding:18px 14px;text-align:left;box-shadow:0 2px 8px rgba(30,60,140,.08)}
+.menu [role="button"].wide{grid-column:span 2}
 .menu .em{font-size:calc(30px*var(--fs,1));display:block;margin-bottom:6px}
 .menu b{font-size:calc(16px*var(--fs,1));display:block}
 .menu small{color:var(--mute);font-size:calc(12px*var(--fs,1))}
@@ -111,9 +111,15 @@ a{color:var(--blue-d)}
 /* ===== 모바일 최적화 ===== */
 html{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}
 body{font-size:calc(16px*var(--fs,1));line-height:1.5;touch-action:manipulation;padding-top:env(safe-area-inset-top)}
-button,a{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button,a{touch-action:manipulation}
+/* 모든 글자는 드래그·복사 가능. 작은 조작 버튼만 선택 제외 */
+html,body{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.cta,.mini-btn,.pill,.icon-btn,.gear,.tabbar button,.seg button,.aichips button,.fsbtns button{-webkit-user-select:none;user-select:none}
+[role="button"]{cursor:pointer;color:inherit;font:inherit;-webkit-user-select:text;user-select:text}
+[role="button"]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.choice[disabled]{pointer-events:auto}
 button{min-height:44px}
-button:active,.news:active,.choice:active,.menu button:active{transform:scale(.98);transition:transform .08s}
+button:active,.news:active,.choice:active,.menu [role="button"]:active{transform:scale(.98);transition:transform .08s}
 .top{padding-top:calc(12px + env(safe-area-inset-top));min-height:56px}
 .icon-btn{min-width:44px;min-height:44px}
 .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
