@@ -20,7 +20,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; BujaBujaBot/1.0)' };
 
-const dec = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+const ENT = { middot: '·', hellip: '…', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', bull: '•', times: '×', rarr: '→', larr: '←' };
+const dec1 = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+  .replace(/&([a-z]+);/gi, (m, k) => ENT[k.toLowerCase()] ?? m).replace(/&amp;/g, '&');
+const dec = s => dec1(dec1(s));   // 이중으로 이스케이프된 경우(&amp;hellip;)까지 풀기
 // 엔티티로 이스케이프된 HTML(구글뉴스 등)도 태그를 먼저 풀고 제거한다
 const unesc = s => dec(s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const tag = (x, t) => (x.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)) || [])[1] || '';
@@ -42,14 +46,21 @@ async function readFeed({ source, url }){
   } catch (e) { console.warn('피드 실패', source, e.message); return []; }
 }
 
+// 문장이 끝나지 않은 채 잘린 도입부는 마지막 완전한 문장까지만 남긴다 (끝맺음이 전혀 없으면 그대로 둠)
+const cleanLead = t => {
+  t = String(t || '').trim();
+  if (!t || /[.!?。…]['"”’)\]]?$/.test(t)) return t;
+  const cut = Math.max(t.lastIndexOf('. '), t.lastIndexOf('? '), t.lastIndexOf('! '), t.lastIndexOf('다. '));
+  return cut > 20 ? t.slice(0, cut + 1).trim() : t;
+};
 // 기사 페이지의 og:description(도입부)만 가져온다 — 본문 전체는 저장하지 않음
 async function leadOf(a){
   if (a.link.includes('news.google.com')) return ''; // 구글뉴스 링크는 중간 이동 페이지라 도입부를 못 가져옴
   try {
     const html = await getText(a.link);
     const og = (html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) || [])[1];
-    return unesc(og || a.desc || '');
-  } catch { return a.desc || ''; }
+    return cleanLead(unesc(og || a.desc || ''));
+  } catch { return cleanLead(a.desc || ''); }
 }
 
 const ECON = /경제|금리|환율|주가|증시|코스피|코스닥|물가|부동산|대출|수출|반도체|기업|투자|예산|세금|관세|무역|성장|은행|채권|달러|원화|상장|IPO|AI/;
