@@ -275,7 +275,7 @@ async function collectStocks(){
 const STOCK_POOL = BANK.filter(c => /자사주|PER|PBR|배당|공매도|ETF|코스피|시가총액|영업이익률|기업공개|IPO|반도체|AI 투자|가상자산|신용등급/.test(c.term));
 async function stockLessons(list){
   const rankK = { market: 0, earn: 1, etc: 2, report: 3 };
-  const targets = list.filter(x => x.kind !== 'warn' && !x.summary).sort((x, y) => (rankK[x.kind] ?? 9) - (rankK[y.kind] ?? 9)).slice(0, Number(process.env.STOCK_LESSONS || 6));
+  const targets = list.filter(x => x.kind !== 'warn' && !x.summary).sort((x, y) => (rankK[x.kind] ?? 9) - (rankK[y.kind] ?? 9)).slice(0, Number(process.env.STOCK_LESSONS || 20));
   for (const [i, x] of targets.entries()){
     if (process.env.GEMINI_API_KEY) await sleep(7000);
     const art = { title: x.title, lead: x.lead || x.title, stock: true };
