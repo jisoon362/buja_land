@@ -67,7 +67,18 @@ document.addEventListener('click', e => { if (e.target.closest('[data-gear]')) o
 applyFs();
 
 /* ---------- AI에게 질문 (구글 Gemini · 내 기기에 저장한 무료 키 사용) ---------- */
-const AI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+// 구글이 모델을 자주 바꿔서(2.0은 종료, 2.5는 기존 사용자만) 최신 모델부터 시도하고, 모두 없으면 모델 목록을 조회해 고른다
+const AI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+async function discoverModels(key){
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+    const j = await r.json(); if (!r.ok) return [];
+    const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+    return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''))
+      .filter(n => /^gemini-\d/.test(n) && /flash/.test(n) && !/image|tts|live|audio|embed|robotics|computer|transcribe|translate|omni|preview|exp|thinking/.test(n))
+      .sort((x, y) => ver(y) - ver(x) || (/lite/.test(y) ? -1 : 1)).slice(0, 5);
+  } catch { return []; }
+}
 const getKey = () => String(store.get('gkey', '') || '').replace(/[\s"'“”‘’]/g, '');
 const qaAll = () => store.get('qa', {});
 const qaOf = id => qaAll()[id] || [];
@@ -78,22 +89,33 @@ async function askAI(question, a, history){
   const c = a.concept || {};
   const sys = `당신은 경제를 처음 배우는 한국 사회초년생을 돕는 친절한 경제 선생님입니다. 한국어 존댓말로, 모바일에서 읽기 좋게 간결하게(보통 6~10문장 이내) 답하세요. 어려운 용어는 쉬운 말로 풀고 숫자가 들어간 짧은 예시를 곁들이세요. 투자 권유나 특정 종목의 매수·매도 추천은 하지 말고, 확실하지 않은 내용은 모른다고 말하세요. 학습 중인 기사: "${a.title}". 오늘의 개념: ${c.term || '없음'} — ${c.explain || ''}`;
   const contents = [...history.flatMap(h => [{ role: 'user', parts: [{ text: h.q }] }, { role: 'model', parts: [{ text: h.a }] }]), { role: 'user', parts: [{ text: question }] }];
-  for (const model of AI_MODELS){
+  const body = JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature: 0.5, maxOutputTokens: 4096 } });
+  const tried = new Set(); let quota = false;
+  const tryModel = async model => {
+    tried.add(model);
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature: 0.5, maxOutputTokens: 2048 } }) });
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body });
     const j = await r.json().catch(() => ({})); const msg = j.error?.message || '';
     if (r.ok){
       const t = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim();
-      if (t) return t; throw new Error('답변이 비어 있어요. 질문을 조금 바꿔서 다시 물어봐 주세요.');
+      if (!t) throw new Error('답변이 비어 있어요. 질문을 조금 바꿔서 다시 물어봐 주세요.');
+      store.set('gmodel', model); return t;
     }
-    if (r.status === 404) continue;   // 이 모델이 없으면 다음 모델 시도
+    if (r.status === 404) return null;                       // 이 모델은 없음 → 다음 모델
+    if (r.status === 429){ quota = true; return null; }      // 이 모델 한도 초과 → 다른 모델 시도
     if (r.status === 400 && /API key/i.test(msg)) throw new Error('API 키가 올바르지 않아요. ⚙️ 설정에서 다시 입력해 주세요.');
     if (r.status === 403) throw new Error('이 키로는 사용할 수 없어요(권한 오류). 키를 확인해 주세요.');
-    if (r.status === 429) throw new Error('무료 사용량을 넘었거나 너무 빨리 눌렀어요. 잠시 뒤 다시 해보세요.');
-    throw new Error(`AI 응답 오류 (${r.status}). 잠시 뒤 다시 시도해 주세요.`);
+    throw new Error(`AI 응답 오류 (${r.status}${msg ? ': ' + msg.slice(0, 80) : ''}). 잠시 뒤 다시 시도해 주세요.`);
+  };
+  for (const m of [store.get('gmodel', ''), ...AI_MODELS].filter((m, i, a) => m && a.indexOf(m) === i)){
+    const t = await tryModel(m); if (t) return t;
   }
-  throw new Error('사용할 수 있는 AI 모델을 찾지 못했어요.');
+  for (const m of await discoverModels(key)){   // 정해둔 모델이 모두 없을 때: 이 키로 쓸 수 있는 모델을 직접 조회
+    if (tried.has(m)) continue;
+    const t = await tryModel(m); if (t) return t;
+  }
+  if (quota) throw new Error('무료 사용량을 넘었거나 너무 빨리 눌렀어요. 잠시 뒤 다시 해보세요.');
+  throw new Error('사용할 수 있는 AI 모델을 찾지 못했어요. 키가 Google AI Studio에서 만든 Gemini 키인지 확인해 주세요.');
 }
 
 /* ---------- 내 경제노트 ---------- */

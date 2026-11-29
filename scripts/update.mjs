@@ -17,7 +17,9 @@ const FEEDS = [
 ];
 const COUNT = Number(process.env.ARTICLE_COUNT || 6);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+// 모델 이름은 구글이 자주 바꾼다(2.0 종료, 2.5는 기존 사용자만) → 최신 순으로 시도하고, 성공한 모델을 기억한다
+const MODELS = [process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'].filter((m, i, a) => m && a.indexOf(m) === i);
+let GOOD_MODEL = '';
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; BujaBujaBot/1.0)' };
 
 const ENT = { middot: '·', hellip: '…', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', bull: '•', times: '×', rarr: '→', larr: '←' };
@@ -88,13 +90,18 @@ ${article.stock ? '※ 증시 기사입니다. 주식 초보자가 기사를 읽
  "searchQuery":"유튜브에서 이 주제를 찾을 검색어"}
 정답 위치는 골고루 섞고, 오답은 그럴듯하게 만드세요. 퀴즈는 단순 암기가 아니라 약간 어려운 사례·계산·인과 문제로 내세요. 최근에 쓴 개념은 피하세요: ${avoid}. 기사에 없는 사실은 지어내지 말고 개념 중심으로 쓰세요. answer는 0부터 시작하는 정답 인덱스입니다.`;
   try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${key}`, {
-      method: 'POST', signal: AbortSignal.timeout(90000), headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.4 } }),
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(JSON.stringify(j.error || j).slice(0, 200));
-    const t = j.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const body = JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.4 } });
+    let j = null, lastErr = '';
+    for (const m of [GOOD_MODEL, ...MODELS].filter((x, i, a) => x && a.indexOf(x) === i)){
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+        method: 'POST', signal: AbortSignal.timeout(90000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body });
+      const jj = await r.json().catch(() => ({}));
+      if (r.ok){ j = jj; if (GOOD_MODEL !== m){ GOOD_MODEL = m; console.log('Gemini 모델 사용:', m); } break; }
+      lastErr = `${m} ${r.status} ${JSON.stringify(jj.error || jj).slice(0, 120)}`;
+      if (r.status !== 404 && r.status !== 429) break;       // 모델 없음/한도 초과만 다음 모델로, 그 외(키 오류 등)는 중단
+    }
+    if (!j) throw new Error(lastErr || '모델 응답 없음');
+    const t = (j.candidates?.[0]?.content?.parts || []).filter(x => !x.thought).map(x => x.text || '').join('');
     const out = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
     if (!out.summary?.length || !out.concept || !out.quiz?.length) throw new Error('응답 형식 불량');
     USED_TODAY.add(out.concept.term); HISTORY[out.concept.term] = TODAY;
