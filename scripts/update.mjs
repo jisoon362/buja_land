@@ -163,26 +163,38 @@ const koNum = t => {  // "조회수 1.2만회" / "조회수 3,456회" → 숫자
   const m = String(t || '').replace(/,/g, '').match(/([\d.]+)\s*(억|만|천)?/); if (!m) return 0;
   return Math.round(parseFloat(m[1]) * ({ 억: 1e8, 만: 1e4, 천: 1e3 }[m[2]] || 1));
 };
+const durSec = d => String(d || '').split(':').reduce((a, x) => a * 60 + (+x || 0), 0);
+async function ytParse(q, sp){
+  const r = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=ko&gl=KR${sp ? '&sp=' + encodeURIComponent(sp) : ''}`,
+    { headers: { ...UA, 'accept-language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(15000) });
+  const html = await r.text(); const seenId = new Set(); const found = [];
+  const starts = [...html.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"/g)];
+  starts.forEach((m, k) => {
+    if (seenId.has(m[1])) return; seenId.add(m[1]);
+    const seg = html.slice(m.index, starts[k + 1]?.index ?? m.index + 9000);   // 이 영상 블록만 잘라서 읽음
+    const title = (seg.match(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || [])[1];
+    const channel = (seg.match(/"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || [])[1];
+    const pt = (seg.match(/"publishedTimeText":\{"simpleText":"((?:[^"\\]|\\.)*)"/) || [])[1] || '';   // 게시일("3일 전" 형태)
+    const dur = (seg.match(/"lengthText":\{.{0,500}?"simpleText":"([\d:]+)"/s) || [])[1] || '';
+    const vt = (seg.match(/"viewCountText":\{"simpleText":"((?:[^"\\]|\\.)*)"/) || [])[1] || '';
+    if (title) found.push({ id: m[1], title: JSON.parse(`"${title}"`), channel: channel ? JSON.parse(`"${channel}"`) : '',
+      views: /시청 중/.test(vt) ? 0 : koNum(JSON.parse(`"${vt}"`)), viewsText: vt ? JSON.parse(`"${vt}"`) : '', published: pt ? JSON.parse(`"${pt}"`) : '', duration: dur });
+  });
+  return found;
+}
+// 긴 영상: 관련도 상위 12개 후보 중 쇼츠 길이(60초 이하)를 뺀 뒤 조회수 많은 순 3개
 async function youtubeSearch(q){
+  try { return (await ytParse(q)).filter(v => !v.duration || durSec(v.duration) > 60).slice(0, 12).sort((x, y) => y.views - x.views).slice(0, 3); }
+  catch (e) { console.warn('유튜브 실패', e.message); return []; }
+}
+// 쇼츠: '4분 미만' 필터로 검색해 60초 이하 영상을 조회수 순 3개(없으면 3분 이하 중 쇼츠 표시가 있는 것)
+async function youtubeShorts(q){
   try {
-    const r = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=ko&gl=KR`,
-      { headers: { ...UA, 'accept-language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(15000) });
-    const html = await r.text(); const seenId = new Set(); const found = [];
-    const starts = [...html.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"/g)];
-    starts.forEach((m, k) => {
-      if (seenId.has(m[1])) return; seenId.add(m[1]);
-      const seg = html.slice(m.index, starts[k + 1]?.index ?? m.index + 9000);   // 이 영상 블록만 잘라서 읽음
-      const title = (seg.match(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || [])[1];
-      const channel = (seg.match(/"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || [])[1];
-      const pt = (seg.match(/"publishedTimeText":\{"simpleText":"((?:[^"\\]|\\.)*)"/) || [])[1] || '';   // 게시일("3일 전" 형태)
-      const dur = (seg.match(/"lengthText":\{.{0,500}?"simpleText":"([\d:]+)"/s) || [])[1] || '';
-      const vt = (seg.match(/"viewCountText":\{"simpleText":"((?:[^"\\]|\\.)*)"/) || [])[1] || '';
-      if (title) found.push({ id: m[1], title: JSON.parse(`"${title}"`), channel: channel ? JSON.parse(`"${channel}"`) : '',
-        views: /시청 중/.test(vt) ? 0 : koNum(JSON.parse(`"${vt}"`)), viewsText: vt ? JSON.parse(`"${vt}"`) : '', published: pt ? JSON.parse(`"${pt}"`) : '', duration: dur });
-    });
-    // 관련도 상위 12개 후보를 조회수 많은 순으로 정렬해 3개 선택
-    return found.slice(0, 12).sort((x, y) => y.views - x.views).slice(0, 3);
-  } catch (e) { console.warn('유튜브 실패', e.message); return []; }
+    const all = await ytParse(`${q} 쇼츠`, 'EgIYAQ==');
+    let pick = all.filter(v => v.duration && durSec(v.duration) <= 60);
+    if (pick.length < 2) pick = pick.concat(all.filter(v => v.duration && durSec(v.duration) > 60 && durSec(v.duration) <= 180 && /쇼츠|shorts/i.test(v.title) && !pick.includes(v)));
+    return pick.slice(0, 12).sort((x, y) => y.views - x.views).slice(0, 3);
+  } catch (e) { console.warn('쇼츠 실패', e.message); return []; }
 }
 
 // ── 네이버 '많이 본 뉴스'(조회수 순) 경제 랭킹 — 구조가 달라 실패하면 건너뛰고 최신순으로 대체 ──
@@ -236,7 +248,7 @@ for (const [i, a] of picks.entries()){
   const base = { id: `${new Date().toISOString().slice(0, 10)}-${i + 1}`, title: a.title, source: a.source, link: a.link, pubDate: a.pubDate, lead, rank: a.rank || null,
     question: ai?.question || '', summary: ai?.summary?.length ? ai.summary : [lead || a.title],
     concept: ai?.concept || null, miniQuiz: ai?.miniQuiz || null, quiz: ai?.quiz || [], searchQuery: ai?.searchQuery || a.title };
-  base.videos = await youtubeSearch(base.searchQuery);
+  base.videos = await youtubeSearch(base.searchQuery); base.shorts = await youtubeShorts(base.searchQuery);
   base.searchQueries = [base.searchQuery, a.title + ' 해설'];
   articles.push(base);
   console.log('✔', base.title);
@@ -318,7 +330,7 @@ async function sectionLessons(cfg, list){
     const ai = (await gemini(art)) || fromBank(art, poolC.length >= 3 ? poolC : BANK);
     Object.assign(x, { question: ai.question || '', summary: ai.summary?.length ? ai.summary : [x.lead || x.title], concept: ai.concept || null,
       miniQuiz: ai.miniQuiz || null, quiz: ai.quiz || [], searchQuery: ai.searchQuery || x.title });
-    x.videos = await youtubeSearch(x.searchQuery); x.searchQueries = [x.searchQuery, x.title + ' 해설'];
+    x.videos = await youtubeSearch(x.searchQuery); x.shorts = await youtubeShorts(x.searchQuery); x.searchQueries = [x.searchQuery, x.title + ' 해설'];
     console.log(cfg.icon, x.title);
   }
 }

@@ -361,11 +361,12 @@ function article(id){
 
 /* ---------- 학습 세션 ---------- */
 function buildSteps(a, onlyQuiz = false, onlyConcept = false){
-  const s = [];
-  if (!onlyQuiz && !onlyConcept && a.summary?.length) s.push({ t: 'summary', label: '1. 이슈 요약' });
-  if (!onlyQuiz && a.concept) s.push({ t: 'concept', label: '2. 오늘의 개념' });
-  if (!onlyConcept) (a.quiz || []).forEach((q, i) => s.push({ t: 'quiz', q, i, label: `${onlyQuiz ? '' : '3. '}확인 퀴즈` }));
-  if (!onlyQuiz && !onlyConcept) s.push({ t: 'videos', label: '4. 관련 영상' });
+  const s = [], full = !onlyQuiz && !onlyConcept;
+  let n = 0; const num = () => full ? `${++n}. ` : '';
+  if (!onlyQuiz && a.concept) s.push({ t: 'concept', label: num() + '오늘의 개념' });
+  if (full && a.summary?.length) s.push({ t: 'summary', label: num() + '이슈 요약' });
+  if (!onlyConcept && (a.quiz || []).length){ const k = num(); (a.quiz || []).forEach((q, i) => s.push({ t: 'quiz', q, i, label: `${k}확인 퀴즈` })); }
+  if (full) s.push({ t: 'videos', label: num() + '유튜브 추천 (쇼츠·영상)' });
   s.push({ t: 'done', label: '학습 완료' });
   return s;
 }
@@ -509,14 +510,19 @@ function renderQuiz(el, q, opt){
 
 function stepVideos(){
   const a = L.a, body = document.getElementById('body');
-  body.innerHTML = `<div class="chip">▶️ 이 기사와 함께 보면 좋은 영상 <small style="opacity:.85">(조회수 순)</small></div>${videoHtml(a)}`;
+  body.innerHTML = `<div class="chip">▶️ 이 기사와 함께 보면 좋은 쇼츠·영상</div>${videoHtml(a)}`;
   bottomBtn('학습 마치기', nextStep);
 }
 function videoHtml(a){
   const qs = (a.searchQueries?.length ? a.searchQueries : [a.searchQuery || a.title]).slice(0, 3);
-  const vids = (a.videos || []).map(v => `<div class="vid"><div class="ratio"><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${esc(v.id)}" allowfullscreen title="${esc(v.title)}"></iframe></div>
-      <p>${esc(v.title)}<small>${esc(v.channel || '')}${v.viewsText ? ' · ' + esc(v.viewsText) : ''}${v.published ? ' · 게시 ' + esc(v.published) : ''}${v.duration ? ' · ⏱ ' + esc(v.duration) : ''}</small></p></div>`).join('');
-  return vids + qs.map(q => `<a class="linkbtn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(q)}">▶️ 유튜브에서 “${esc(q).slice(0, 26)}” 보기</a>`).join('');
+  const meta = v => `<p>${esc(v.title)}<small>${esc(v.channel || '')}${v.viewsText ? ' · ' + esc(v.viewsText) : ''}${v.published ? ' · 게시 ' + esc(v.published) : ''}${v.duration ? ' · ⏱ ' + esc(v.duration) : ''}</small></p>`;
+  const shorts = (a.shorts || []).map(v => `<div class="vid short"><div class="ratio"><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${esc(v.id)}" allowfullscreen title="${esc(v.title)}"></iframe></div>${meta(v)}</div>`).join('');
+  const vids = (a.videos || []).map(v => `<div class="vid"><div class="ratio"><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${esc(v.id)}" allowfullscreen title="${esc(v.title)}"></iframe></div>${meta(v)}</div>`).join('');
+  const q0 = qs[0] || a.title;
+  return (shorts ? `<div class="vsec">⚡ 쇼츠 <small>(짧게 복습 · 조회수 순)</small></div><div class="shorts">${shorts}</div>` : '')
+    + (vids ? `<div class="vsec">🎬 영상 <small>(자세히 보기 · 조회수 순)</small></div>${vids}` : '')
+    + `<a class="linkbtn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(q0 + ' 쇼츠')}">⚡ 유튜브에서 “${esc(q0).slice(0, 20)}” 쇼츠 더 보기</a>`
+    + qs.map(q => `<a class="linkbtn" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(q)}">▶️ 유튜브에서 “${esc(q).slice(0, 26)}” 보기</a>`).join('');
 }
 
 function stepDone(){

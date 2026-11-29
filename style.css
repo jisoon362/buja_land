@@ -219,3 +219,10 @@ button:active,.news:active,.choice:active,.menu [role="button"]:active{transform
 .homeseg button,.nseg button{font-size:calc(14px*var(--fs,1));padding:10px 4px;white-space:nowrap}
 .nseg{overflow-x:auto}
 .nseg button{flex:1 0 auto;font-size:calc(12.5px*var(--fs,1));padding:9px 8px}
+
+/* 유튜브 쇼츠·영상 */
+.vsec{font-weight:700;font-size:calc(15px*var(--fs,1));margin:14px 2px 8px}
+.vsec small{color:var(--mute);font-weight:400;font-size:calc(12px*var(--fs,1))}
+.shorts{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;margin-bottom:8px}
+.vid.short{flex:0 0 62%;max-width:250px;scroll-snap-align:start;margin-bottom:0}
+.vid.short .ratio{padding-top:177.78%}
