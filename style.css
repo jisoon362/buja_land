@@ -202,3 +202,7 @@ button:active,.news:active,.choice:active,.menu button:active{transform:scale(.9
 .stlink small{display:block;font-weight:400;color:var(--mute);font-size:calc(12px*var(--fs,1));margin-top:2px}
 .stta{width:100%;box-sizing:border-box;border:1px solid #e7d68a;border-radius:10px;padding:10px;font:inherit;font-size:calc(14px*var(--fs,1));background:#fff;resize:vertical;margin-top:6px}
 .saved{color:var(--mute);font-size:calc(12px*var(--fs,1));text-align:right;min-height:16px}
+.news .tag.lesson{background:#e6f7ea;color:#17803d;margin-left:6px}
+.tipcard.sum ul{margin:6px 0 0;padding-left:18px}
+.stk .done-badge{float:right}
+.wrap.article:has(#stgo){padding-bottom:90px}

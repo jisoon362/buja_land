@@ -257,7 +257,8 @@ function stocks(){
     <div class="seg stseg">${STOCK_TABS.map(([k, l]) => `<button data-t="${k}" class="${k === stockTab ? 'on' : ''}">${l}${cnt(k) ? ' ' + cnt(k) : ''}</button>`).join('')}</div>
     <div class="date">${esc(DATA.updated ? DATA.updated.slice(0, 10) + ' 업데이트' : '')} · 최신순</div>
     ${list.map(a => `<button class="news stk" data-id="${esc(a.id)}">
-      <span class="tag ${a.kind === 'warn' ? 'warn' : ''}">${esc(a.kindLabel || '')}</span>
+      ${profile().done[a.id] ? '<span class="done-badge">✔ 학습 완료</span>' : ''}
+      <span class="tag ${a.kind === 'warn' ? 'warn' : ''}">${esc(a.kindLabel || '')}</span>${a.summary ? '<span class="tag lesson">📝 요약·퀴즈</span>' : ''}
       <div class="src">${esc(a.source || '')} ${a.pubDate ? '· ' + esc(a.pubDate.slice(5, 10).replace('-', '/')) : ''}</div>
       <h3>${esc(a.title)}</h3></button>`).join('') || '<div class="empty">' + (all.length ? '이 분류의 기사가 아직 없어요' : '증시 기사가 아직 없어요. 다음 자동 업데이트(매일 아침) 후 나타나요') + '</div>'}
     <div class="section-h">🔎 사실 확인 바로가기</div>
@@ -280,13 +281,15 @@ function stock(id){
       ${a.link ? `<a class="linkbtn" style="margin-top:12px" target="_blank" rel="noopener" href="${esc(a.link)}">📄 원문 전체 보기 (${esc(a.source || '언론사')})</a>` : ''}
       <div class="note">저작권 보호를 위해 기사 도입부만 보여드려요.</div>
     </div>
+    ${a.summary?.length ? `<div class="tipcard sum"><b>📝 이슈 요약</b><ul>${a.summary.slice(0, 3).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
     <div class="tipcard"><b>✅ 읽고 나서 체크</b>
       <ol><li>근거가 <b>공시·실적 숫자</b>인가요? (DART에서 확인)</li><li>다른 신문도 같은 내용인가요?</li><li>주가가 이미 움직인 뒤의 기사는 아닌가요?</li></ol>
       <a class="linkbtn" style="margin-top:8px" target="_blank" rel="noopener" href="https://dart.fss.or.kr">📑 DART 전자공시 열기</a></div>
     <div class="note-card"><b>📒 내 증시노트</b>
       <textarea id="stta" class="stta" placeholder="이 기사에서 알게 된 점, 더 확인할 것을 적어보세요" rows="4">${esc(cur?.text || '')}</textarea><div class="saved" id="stsv"></div></div>
-  </div>`;
+  </div>${a.summary?.length ? '<div class="bottom"><button class="cta" id="stgo">요약·퀴즈로 학습 시작 →</button></div>' : ''}`;
   wire();
+  if (a.summary?.length) document.getElementById('stgo').onclick = () => startLesson(a);
   const ta = document.getElementById('stta'), sv = document.getElementById('stsv'); let t;
   ta.oninput = () => { clearTimeout(t); t = setTimeout(() => { upsertNote(key, { aid: a.id, term: '증시', title: a.title, text: ta.value }); sv.textContent = ta.value.trim() ? '저장됨 ✓' : ''; }, 500); };
 }

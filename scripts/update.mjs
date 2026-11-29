@@ -65,6 +65,7 @@ async function gemini(article){
   const prompt = `당신은 사회초년생에게 경제를 가르치는 친절한 선생님입니다. 아래 한국 경제기사 정보로 학습 콘텐츠를 JSON으로만 만드세요(설명·코드블록 금지).
 제목: ${article.title}
 도입부: ${article.lead}
+${article.stock ? '※ 증시 기사입니다. 주식 초보자가 기사를 읽는 힘(시황·실적·공시·지표 해석)을 기르는 데 초점을 두고, 특정 종목의 매수·매도·목표가를 권유하는 표현은 절대 쓰지 마세요. 개념은 PER·PBR·배당·공매도·ETF·시가총액·영업이익·수급 등 증시 용어 중에서 고르세요.\n' : ''}
 
 스키마:
 {"question":"이 이슈를 한 줄 질문으로(예: 왜 ~했을까?)",
@@ -91,23 +92,23 @@ async function gemini(article){
 }
 
 // API 없이: 기사와 가장 잘 맞는 개념을 고르되, 오늘 이미 쓴 개념·최근 며칠간 쓴 개념은 피한다
-function pickConcept(a){
+function pickConcept(a, pool = BANK){
   const text = a.title + ' ' + a.lead;
   const score = c => c.keys.reduce((n, k) => n + (a.title.includes(k) ? 3 : 0) + (text.includes(k) ? (k.length >= 3 ? 2 : 1) : 0), 0);
   const hash = [...a.title].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
   const rank = list => list.map((c, i) => ({ c, s: score(c), t: (hash + i * 7919) % 997 })).sort((x, y) => y.s - x.s || x.t - y.t);
-  const open = BANK.filter(c => !USED_TODAY.has(c.term));
+  const open = pool.filter(c => !USED_TODAY.has(c.term));
   const related = rank(open).filter(x => x.s > 0);
   // 1순위: 기사와 관련 있고 최근에 안 쓴 개념 → 2순위: 관련 있지만 최근에 쓴 것 중 가장 오래전에 쓴 개념 → 3순위: 안 쓴 개념 중 아무거나
   const relFresh = related.filter(x => !HISTORY[x.c.term]);
   const relOld = related.filter(x => HISTORY[x.c.term]).sort((x, y) => HISTORY[x.c.term].localeCompare(HISTORY[y.c.term]) || y.s - x.s);
   const anyFresh = rank(open.filter(c => !HISTORY[c.term]));
-  const best = (relFresh[0] || relOld[0] || anyFresh[0] || rank(open.length ? open : BANK)[0]).c;
+  const best = (relFresh[0] || relOld[0] || anyFresh[0] || rank(open.length ? open : pool)[0]).c;
   USED_TODAY.add(best.term); HISTORY[best.term] = TODAY;
   return best;
 }
-function fromBank(a){
-  const c = pickConcept(a);
+function fromBank(a, pool){
+  const c = pickConcept(a, pool);
   const sents = (a.lead.match(/[^.!?。]+[.!?。]?/g) || []).map(x => x.trim()).filter(x => x.length > 8).slice(0, 3);
   const lv = ['기초', '중급', '심화'][(c.level || 2) - 1];
   // 어려운 순서 문제가 있으면 우선, 나머지는 섞어 3문항
@@ -270,9 +271,25 @@ async function collectStocks(){
   }
   return items;
 }
+// 증시 기사 중 일부(주의 기사 제외)에도 요약·개념·퀴즈·영상을 붙인다 — 뉴스와 같은 학습 흐름
+const STOCK_POOL = BANK.filter(c => /자사주|PER|PBR|배당|공매도|ETF|코스피|시가총액|영업이익률|기업공개|IPO|반도체|AI 투자|가상자산|신용등급/.test(c.term));
+async function stockLessons(list){
+  const rankK = { market: 0, earn: 1, etc: 2, report: 3 };
+  const targets = list.filter(x => x.kind !== 'warn' && !x.summary).sort((x, y) => (rankK[x.kind] ?? 9) - (rankK[y.kind] ?? 9)).slice(0, Number(process.env.STOCK_LESSONS || 6));
+  for (const [i, x] of targets.entries()){
+    if (process.env.GEMINI_API_KEY) await sleep(7000);
+    const art = { title: x.title, lead: x.lead || x.title, stock: true };
+    const ai = (await gemini(art)) || fromBank(art, STOCK_POOL.length >= 3 ? STOCK_POOL : BANK);
+    Object.assign(x, { question: ai.question || '', summary: ai.summary?.length ? ai.summary : [x.lead || x.title], concept: ai.concept || null,
+      miniQuiz: ai.miniQuiz || null, quiz: ai.quiz || [], searchQuery: ai.searchQuery || x.title });
+    x.videos = await youtubeSearch(x.searchQuery); x.searchQueries = [x.searchQuery, x.title + ' 해설'];
+    console.log('📈', x.title);
+  }
+}
 let stocks = [];
 try { stocks = await collectStocks(); } catch (e) { console.warn('증시 수집 실패', e.message); }
 if (!stocks.length){ try { stocks = JSON.parse(readFileSync('data/news.json', 'utf8')).stocks || []; console.warn('증시 기사를 못 가져와 이전 목록을 유지합니다.'); } catch {} }
+try { await stockLessons(stocks); } catch (e) { console.warn('증시 학습 생성 실패', e.message); }
 console.log(`증시 기사: ${stocks.length}건`);
 
 writeFileSync('data/news.json', JSON.stringify({ updated: new Date().toISOString(), sortedBy: ranked.length ? 'views' : 'latest', history: HISTORY, stocks, articles }, null, 1));
