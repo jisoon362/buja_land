@@ -218,8 +218,30 @@ async function youtubeShorts(q){
     const all = await ytParse(`${q} 쇼츠`, 'EgIYAQ==');
     let pick = all.filter(v => v.duration && durSec(v.duration) <= 60);
     if (pick.length < 2) pick = pick.concat(all.filter(v => v.duration && durSec(v.duration) > 60 && durSec(v.duration) <= 180 && /쇼츠|shorts/i.test(v.title) && !pick.includes(v)));
-    return pick.slice(0, 12).sort((x, y) => y.views - x.views).slice(0, 3);
+    pick = pick.slice(0, 12).sort((x, y) => y.views - x.views).slice(0, 3);
+    if (pick.length < 3){   // 부족하면 '#shorts' 검색 결과 화면의 쇼츠 칸(/shorts/ 주소)에서 보충
+      const have = new Set(pick.map(v => v.id));
+      for (const v of (await ytShortsShelf(q)).filter(v => !have.has(v.id)).sort((x, y) => y.views - x.views)){ pick.push(v); if (pick.length >= 3) break; }
+    }
+    return pick;
   } catch (e) { console.warn('쇼츠 실패', e.message); return []; }
+}
+// 검색 결과 안의 쇼츠 칸은 videoRenderer가 아니라 /shorts/영상ID 주소로 들어 있다 — 제목·조회수는 그 근처 글자에서 읽는다
+async function ytShortsShelf(q){
+  try {
+    const html = await ytFetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' #shorts')}&hl=ko&gl=KR`);
+    const out = []; const seen = new Set();
+    for (const m of html.matchAll(/\/shorts\/([\w-]{11})/g)){
+      if (seen.has(m[1])) continue; seen.add(m[1]);
+      const seg = html.slice(Math.max(0, m.index - 1500), m.index + 1500);
+      const title = (seg.match(/"primaryText":\{"content":"((?:[^"\\]|\\.)*)"/) || seg.match(/"accessibilityText":"((?:[^"\\]|\\.)*?)(?:,\s*조회수|\s-\s)/) || [])[1];
+      let vt = (seg.match(/"secondaryText":\{"content":"((?:[^"\\]|\\.)*)"/) || [])[1] || (seg.match(/조회수\s*[\d.,]+[천만억]?회/) || [])[0] || '';
+      if (vt) vt = JSON.parse(`"${vt}"`);
+      out.push({ id: m[1], title: title ? JSON.parse(`"${title}"`) : `${q} 쇼츠`, channel: '', views: vt ? koNum(vt) : 0, viewsText: vt, published: '', duration: '쇼츠' });
+    }
+    console.log(`  쇼츠 칸 보충: "${q.slice(0, 16)}" → ${out.length}개`);
+    return out.slice(0, 8);
+  } catch { return []; }
 }
 
 // ── 네이버 '많이 본 뉴스'(조회수 순) 경제 랭킹 — 구조가 달라 실패하면 건너뛰고 최신순으로 대체 ──
