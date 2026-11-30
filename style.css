@@ -226,3 +226,10 @@ button:active,.news:active,.choice:active,.menu [role="button"]:active{transform
 .shorts{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;margin-bottom:8px}
 .vid.short{flex:0 0 62%;max-width:250px;scroll-snap-align:start;margin-bottom:0}
 .vid.short .ratio{padding-top:177.78%}
+
+/* 확인 퀴즈 AI 질문: 접어두고, 답 확인창(하단 시트)에 가려지지 않게 여백 */
+details.qai{margin-top:14px;padding:10px 14px}
+details.qai summary{cursor:pointer;font-weight:700;font-size:calc(14px*var(--fs,1));color:var(--blue);list-style:none}
+details.qai summary::-webkit-details-marker{display:none}
+details.qai[open] summary{margin-bottom:8px}
+.qpad{height:300px}

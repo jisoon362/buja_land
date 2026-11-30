@@ -84,10 +84,10 @@ const qaAll = () => store.get('qa', {});
 const qaOf = id => qaAll()[id] || [];
 function qaAdd(id, item){ const all = qaAll(), arr = all[id] || []; arr.push(item); all[id] = arr.slice(-20); store.set('qa', all); }
 const mdLite = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^[-*] /gm, '• ');
-async function askAI(question, a, history){
+async function askAI(question, a, history, extra = ''){
   const key = getKey(); if (!key) throw new Error('NOKEY');
   const c = a.concept || {};
-  const sys = `당신은 경제를 처음 배우는 한국 사회초년생을 돕는 친절한 경제 선생님입니다. 한국어 존댓말로, 모바일에서 읽기 좋게 간결하게(보통 6~10문장 이내) 답하세요. 어려운 용어는 쉬운 말로 풀고 숫자가 들어간 짧은 예시를 곁들이세요. 투자 권유나 특정 종목·지역·단지의 매수·매도·투자 추천은 하지 말고, 확실하지 않은 내용은 모른다고 말하세요.${({ stock: ' 지금은 증시 기사를 배우는 중이니 주식 용어와 지표 해석 중심으로 설명하세요.', realty: ' 지금은 부동산 기사를 배우는 중이니 정책·세금·대출·시세 용어 중심으로 설명하고, 제도는 자주 바뀌니 최신 공식 자료 확인을 권하세요.' })[catOfId(a.id)] || ''} 학습 중인 기사: "${a.title}". 오늘의 개념: ${c.term || '없음'} — ${c.explain || ''}`;
+  const sys = `당신은 경제를 처음 배우는 한국 사회초년생을 돕는 친절한 경제 선생님입니다. 한국어 존댓말로, 모바일에서 읽기 좋게 간결하게(보통 6~10문장 이내) 답하세요. 어려운 용어는 쉬운 말로 풀고 숫자가 들어간 짧은 예시를 곁들이세요. 투자 권유나 특정 종목·지역·단지의 매수·매도·투자 추천은 하지 말고, 확실하지 않은 내용은 모른다고 말하세요.${({ stock: ' 지금은 증시 기사를 배우는 중이니 주식 용어와 지표 해석 중심으로 설명하세요.', realty: ' 지금은 부동산 기사를 배우는 중이니 정책·세금·대출·시세 용어 중심으로 설명하고, 제도는 자주 바뀌니 최신 공식 자료 확인을 권하세요.' })[catOfId(a.id)] || ''} 학습 중인 기사: "${a.title}". 오늘의 개념: ${c.term || '없음'} — ${c.explain || ''}` + (extra ? '\n\n' + extra : '');
   const contents = [...history.flatMap(h => [{ role: 'user', parts: [{ text: h.q }] }, { role: 'model', parts: [{ text: h.a }] }]), { role: 'user', parts: [{ text: question }] }];
   const body = JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature: 0.5, maxOutputTokens: 4096 } });
   const tried = new Set(); let quota = false;
@@ -460,9 +460,49 @@ function stepConcept(){
 }
 
 function stepQuiz(st){
-  const body = document.getElementById('body');
-  body.innerHTML = `<div class="qtags"><span>${st.i + 1}번</span><span>${st.q.type === 'order' ? '순서 퀴즈' : '기본 퀴즈'}</span></div><div id="qz"></div>`;
-  renderQuiz(document.getElementById('qz'), st.q, { count: true });
+  const body = document.getElementById('body'), a = L.a;
+  const state = { done: false, ok: null };
+  body.innerHTML = `<div class="qtags"><span>${st.i + 1}번</span><span>${st.q.type === 'order' ? '순서 퀴즈' : '기본 퀴즈'}</span></div><div id="qz"></div>
+    <details class="ai qai"><summary>🤖 이 문제, AI에게 물어보기</summary>
+      <div class="aichips"><button data-q="이 문제를 풀 수 있게 힌트만 알려줘">💡 힌트</button><button data-q="왜 그런 답이 되는지 쉽게 설명해줘">🔍 왜 그런지</button><button data-q="비슷한 실생활 예시를 들어줘">🧩 예시</button></div>
+      <div id="qaithread"></div>
+      <textarea id="qaiq" rows="2" maxlength="300" placeholder="이 문제에서 헷갈리는 점을 적어보세요"></textarea>
+      <div class="aibar"><span id="qaihint">${getKey() ? '' : '🔑 ⚙️ 설정에서 무료 Gemini 키를 먼저 넣어주세요'}</span><button class="mini-btn on" id="qaisend">질문하기</button></div></details>
+    <div class="qpad"></div>`;
+  renderQuiz(document.getElementById('qz'), st.q, { count: true, onDone: ok => { state.done = true; state.ok = ok; } });
+
+  /* AI 질문: 지금 푸는 문제를 함께 알려주고, 답하기 전에는 정답을 바로 말하지 않게 한다 */
+  const q = st.q, th = document.getElementById('qaithread'), aiq = document.getElementById('qaiq'), aisend = document.getElementById('qaisend'), aihint = document.getElementById('qaihint');
+  const answerText = q.type === 'order' ? q.items.join(' → ') : q.choices?.[q.answer];
+  const extra = () => `[학생이 지금 풀고 있는 퀴즈 ${st.i + 1}번]\n문제: ${q.q}\n` + (q.type === 'order' ? `순서를 맞혀야 하는 항목: ${q.items.join(' / ')}\n` : `보기: ${(q.choices || []).map((c, k) => `${k + 1}) ${c}`).join('  ')}\n`)
+    + (state.done ? `학생은 이미 답을 골랐습니다(${state.ok ? '정답' : '오답'}). 정답: ${answerText}\n해설: ${q.explain || ''}\n왜 그런지 쉽게 풀어서 설명해도 됩니다.`
+      : '학생이 아직 답을 고르지 않았습니다. 정답을 직접 말하지 말고, 힌트와 관련 개념 설명으로 스스로 풀 수 있게 도와주세요.');
+  const noteKey = 'a:' + a.id;
+  const drawThread = () => {
+    th.innerHTML = qaOf(a.id).slice(-6).map((h, i, arr) => `<div class="qbub">${esc(h.q)}</div><div class="abub">${mdLite(h.a)}<div class="abtn"><button class="mini-btn" data-ts="${h.ts}">📒 노트에 저장</button></div></div>`).join('');
+    th.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => {
+      const h = qaOf(a.id).find(x => String(x.ts) === b.dataset.ts); if (!h) return;
+      const cur = notesAll().find(n => n.key === noteKey);
+      upsertNote(noteKey, { aid: a.id, cat: catOfId(a.id), term: a.concept?.term || '', title: a.title, text: ((cur?.text || '').trim() ? cur.text.trim() + '\n\n' : '') + `Q. ${h.q}\nA. ${h.a}`.slice(0, 800) });
+      b.textContent = '저장됨 ✓';
+    });
+  };
+  drawThread();
+  const ask = async question => {
+    question = (question || aiq.value).trim(); if (!question) return;
+    if (!getKey()){ openSettings(); return; }
+    aisend.disabled = true; aihint.style.color = ''; aihint.textContent = '🤔 생각하는 중…';
+    try {
+      const ans = await askAI(question, a, qaOf(a.id).slice(-4), extra());
+      qaAdd(a.id, { q: `(퀴즈 ${st.i + 1}번) ${question}`, a: ans, ts: Date.now() }); aiq.value = ''; aihint.textContent = ''; drawThread();
+      th.lastElementChild?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } catch (e) {
+      aihint.style.color = 'var(--bad)';
+      aihint.textContent = e.message === 'NOKEY' ? '🔑 ⚙️ 설정에서 키를 먼저 넣어주세요' : (e instanceof TypeError ? '인터넷 연결을 확인해 주세요.' : e.message);
+    } finally { aisend.disabled = false; }
+  };
+  aisend.onclick = () => ask();
+  body.querySelectorAll('.qai .aichips button').forEach(b => b.onclick = () => { ask(b.dataset.q); });
 }
 
 /* 퀴즈 렌더러: choice(객관식) / order(순서 나열) */
@@ -471,6 +511,7 @@ function renderQuiz(el, q, opt){
   const finish = ok => {
     if (locked) return; locked = true;
     if (opt.count) { L.asked++; if (ok) L.correct++; }
+    if (opt.onDone) opt.onDone(ok);
     if (!ok) recordWrong(q, L.mode === 'wrong' ? null : { term: L.a.concept?.term, title: L.a.title });
     else if (L.mode === 'wrong') clearWrong(q);
     fb = document.createElement('div');
