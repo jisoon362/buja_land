@@ -231,13 +231,16 @@ async function ytShortsShelf(q){
   try {
     const html = await ytFetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' #shorts')}&hl=ko&gl=KR`);
     const out = []; const seen = new Set();
+    // 같은 칸 안의 글자만 쓰기 위해, 이 영상 주소와 가장 가까운 제목·조회수 문구를 고른다(이웃 영상 것과 섞이지 않게)
+    const near = (re, at) => { let best = null, bd = 1e9; for (const m of html.matchAll(re)){ const d = Math.abs(m.index - at); if (d < bd && d < 1200){ bd = d; best = m; } } return best; };
+    const T1 = /"primaryText":\{"content":"((?:[^"\\]|\\.)*)"/g, T2 = /"accessibilityText":"((?:[^"\\]|\\.)*?)(?:,\s*조회수|\s-\s)/g;
+    const V1 = /"secondaryText":\{"content":"((?:[^"\\]|\\.)*)"/g;
     for (const m of html.matchAll(/\/shorts\/([\w-]{11})/g)){
       if (seen.has(m[1])) continue; seen.add(m[1]);
-      const seg = html.slice(Math.max(0, m.index - 1500), m.index + 1500);
-      const title = (seg.match(/"primaryText":\{"content":"((?:[^"\\]|\\.)*)"/) || seg.match(/"accessibilityText":"((?:[^"\\]|\\.)*?)(?:,\s*조회수|\s-\s)/) || [])[1];
-      let vt = (seg.match(/"secondaryText":\{"content":"((?:[^"\\]|\\.)*)"/) || [])[1] || (seg.match(/조회수\s*[\d.,]+[천만억]?회/) || [])[0] || '';
-      if (vt) vt = JSON.parse(`"${vt}"`);
-      out.push({ id: m[1], title: title ? JSON.parse(`"${title}"`) : `${q} 쇼츠`, channel: '', views: vt ? koNum(vt) : 0, viewsText: vt, published: '', duration: '쇼츠' });
+      const tm = near(T1, m.index) || near(T2, m.index), vm = near(V1, m.index);
+      const title = tm?.[1]; let vt = vm?.[1] ? JSON.parse(`"${vm[1]}"`) : '';
+      const [viewsText, ...rest] = vt.split(' · ');
+      out.push({ id: m[1], title: title ? JSON.parse(`"${title}"`) : `${q} 쇼츠`, channel: '', views: viewsText ? koNum(viewsText) : 0, viewsText: viewsText || '', published: rest.join(' · '), duration: '쇼츠' });
     }
     console.log(`  쇼츠 칸 보충: "${q.slice(0, 16)}" → ${out.length}개`);
     return out.slice(0, 8);
