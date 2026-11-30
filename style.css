@@ -233,3 +233,14 @@ details.qai summary{cursor:pointer;font-weight:700;font-size:calc(14px*var(--fs,
 details.qai summary::-webkit-details-marker{display:none}
 details.qai[open] summary{margin-bottom:8px}
 .qpad{height:300px}
+
+/* 이미 적어둔 개념 → 심화 */
+.deep{background:#f1ecff;border:1px solid #d6c9ff;border-radius:18px;padding:14px;margin-bottom:14px}
+.deep-h{font-weight:700;font-size:calc(14.5px*var(--fs,1));color:#4a2fb0}
+.deep-h small{display:block;font-weight:400;color:var(--mute);font-size:calc(12px*var(--fs,1));margin-top:2px}
+.deep-prev{background:#fff;border-radius:12px;padding:8px 10px;margin:8px 0;font-size:calc(13px*var(--fs,1));color:#44506b;line-height:1.55}
+#deepbody{font-size:calc(14px*var(--fs,1));line-height:1.7}
+#deepbody p{margin:6px 0}
+.angles{margin:6px 0 0;padding-left:18px;font-size:calc(13.5px*var(--fs,1));line-height:1.7;color:#33415f}
+.deep-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+#deephint{font-size:calc(12.5px*var(--fs,1));color:var(--mute)}

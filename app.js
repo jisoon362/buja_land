@@ -124,6 +124,13 @@ const notesAll = () => store.get('notes', []);
 const CATS = { econ: { label: '경제', icon: '📰' }, stock: { label: '증시', icon: '📈' }, realty: { label: '부동산', icon: '🏢' } };
 const catOfId = id => /^s\d/.test(id || '') ? 'stock' : /^r\d/.test(id || '') ? 'realty' : 'econ';
 const noteCat = n => n.cat || (n.key?.startsWith('st:') ? catOfId(n.aid || n.key.slice(3)) : n.key?.startsWith('a:') ? catOfId(n.aid || n.key.slice(2)) : 'econ');
+/* 이미 노트에 적어둔 개념인지 확인 → 같은 설명을 반복하지 않고 심화·다른 분야 예시로 안내 */
+const normTerm = t => String(t || '').replace(/[\s·()\-_/]/g, '').toLowerCase();
+const prevNotesFor = (term, aid) => { const k = normTerm(term); if (!k) return [];
+  return notesAll().filter(n => n.aid !== aid && (n.text || '').trim() && n.term && n.term !== '증시' && n.term !== '부동산'
+    && (normTerm(n.term) === k || (k.length >= 3 && (normTerm(n.term).includes(k) || k.includes(normTerm(n.term)) && normTerm(n.term).length >= 3)))).sort((x, y) => (y.ts || 0) - (x.ts || 0)); };
+const deepAll = () => store.get('deep', {});
+const ANGLES = ['한 단계 깊은 원리·숫자로 계산해 보기', '지금과 다른 분야(생활·회사·정부 정책)의 비슷한 사례 찾기', '반대 상황이면 어떻게 될지 생각해 보기', '흔한 오해 한 가지 바로잡기'];
 function upsertNote(key, data){
   const n = notesAll(), i = n.findIndex(x => x.key === key), text = (data.text || '').trim();
   if (!text){ if (i >= 0) n.splice(i, 1); }
@@ -403,11 +410,15 @@ function stepSummary(){
 }
 
 function stepConcept(){
-  const c = L.a.concept, body = document.getElementById('body');
+  const c = L.a.concept, body = document.getElementById('body'), prev = prevNotesFor(c.term, L.a.id);
   body.innerHTML = `
     <div class="concept">${c.level ? `<div class="lvl">${'★'.repeat(c.level)}${'☆'.repeat(3 - c.level)} 난이도 ${['기초', '중급', '심화'][c.level - 1] || ''}</div>` : ''}<h3>${esc(c.term)}</h3>${esc(c.explain)}
       ${c.example ? `<div class="ex">💬 예를 들면: ${esc(c.example)}</div>` : ''}
       ${c.lens ? `<div class="ex lens">📰 뉴스 읽는 법: ${esc(c.lens)}</div>` : ''}</div>
+    ${prev.length ? `<div class="deep"><div class="deep-h">🔁 이미 노트에 적어둔 개념이에요 <small>${prev.length + 1}번째 만남 · 지난 노트 ${esc(fmtDate(prev[0].ts))}</small></div>
+      <div class="deep-prev">내 지난 노트: “${esc((prev[0].text || '').trim().replace(/\s+/g, ' ').slice(0, 110))}${(prev[0].text || '').trim().length > 110 ? '…' : ''}”</div>
+      <div id="deepbody">${deepAll()[L.a.id] ? mdLite(deepAll()[L.a.id]) : `<p>이번에는 같은 설명을 반복하지 않고 <b>한 단계 더 깊게</b>, <b>다른 분야 예시</b>와 함께 볼게요.</p><ul class="angles">${ANGLES.map(x => `<li>${x}</li>`).join('')}</ul>`}</div>
+      <div class="deep-bar"><button class="mini-btn on" id="deepbtn">${deepAll()[L.a.id] ? '🔄 다시 만들기' : '🔬 심화 설명 만들기'}</button><button class="mini-btn" id="deepsave" ${deepAll()[L.a.id] ? '' : 'style="display:none"'}>📒 노트에 저장</button><span id="deephint"></span></div></div>` : ''}
     ${c.note?.length ? `<div class="section-h">✏️ 노트에 적어보세요</div><div class="note-card">${c.note.map((n, i) => `${'①②③④⑤'[i] || '•'} ${esc(n)}`).join('<br>')}</div>` : ''}
     <div class="memo"><div class="section-h" style="margin-top:0">📒 내 ${CATS[catOfId(L.a.id)].label}노트</div>
       <textarea id="memo" rows="4" maxlength="1000" placeholder="오늘 배운 걸 내 말로 적어보세요"></textarea>
@@ -456,6 +467,33 @@ function stepConcept(){
   };
   aisend.onclick = () => ask();
   document.querySelectorAll('.aichips button').forEach(b => b.onclick = () => ask(b.dataset.q));
+  /* 심화 설명: 지난 노트 내용을 알려주고 반복 없이 한 단계 깊게 + 다른 분야 예시 */
+  const deepbtn = document.getElementById('deepbtn');
+  if (deepbtn){
+    const dbody = document.getElementById('deepbody'), dhint = document.getElementById('deephint'), dsave = document.getElementById('deepsave');
+    deepbtn.onclick = async () => {
+      if (!getKey()){ openSettings(); return; }
+      deepbtn.disabled = true; dhint.style.color = ''; dhint.textContent = '🤔 만드는 중…';
+      const round = prev.length + 1, here = CATS[catOfId(L.a.id)].label;
+      const extra = `[심화 학습 요청] 학생은 이 개념(${c.term})을 이미 ${prev.length}번 배우고 노트에 적었습니다. 이번이 ${round}번째 만남입니다.\n`
+        + `학생이 지난번에 노트에 적은 내용: ${prev.slice(0, 2).map(n => '“' + (n.text || '').trim().replace(/\s+/g, ' ').slice(0, 200) + '”').join(' / ')}\n`
+        + `기본 정의와 지난번 설명을 반복하지 말고(이미 안다고 가정), 아래 순서로 ${round >= 3 ? '실전 적용·반론까지 한 단계 더 어렵게' : '한 단계 더 깊게'} 설명하세요. 12문장 이내, 소제목은 **굵게**:\n`
+        + `1) **더 깊은 원리** — 왜 그렇게 되는지 또는 숫자로 계산하는 짧은 예\n2) **다른 분야 사례** — 지금 분야(${here})가 아닌 생활·회사·정부 정책 등 2가지\n3) **흔한 오해** — 한 가지와 바로잡기\n4) **오늘 기사 적용** — 기사(“${L.a.title}”)에서 이 개념을 어떻게 읽어야 하는지\n특정 종목·지역·단지의 매수·매도 추천은 하지 마세요.`;
+      try {
+        const ans = await askAI(`${c.term}을(를) 이미 아는 사람을 위해 심화해서 다시 설명해줘`, L.a, [], extra);
+        const all = deepAll(); all[L.a.id] = ans; store.set('deep', all);
+        dbody.innerHTML = mdLite(ans); dhint.textContent = ''; deepbtn.textContent = '🔄 다시 만들기'; dsave.style.display = '';
+      } catch (e) {
+        dhint.style.color = 'var(--bad)';
+        dhint.textContent = e.message === 'NOKEY' ? '🔑 ⚙️ 설정에서 키를 먼저 넣어주세요' : (e instanceof TypeError ? '인터넷 연결을 확인해 주세요.' : e.message);
+      } finally { deepbtn.disabled = false; }
+    };
+    dsave.onclick = () => {
+      const t = deepAll()[L.a.id]; if (!t) return;
+      if (!ta.value.includes(t.slice(0, 30))) ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + `🔬 심화(${prev.length + 1}번째)\n${t}`.slice(0, 900);
+      save(); dsave.textContent = '저장됨 ✓';
+    };
+  }
   bottomBtn('다음', () => { save(); nextStep(); });
 }
 
