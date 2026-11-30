@@ -164,10 +164,22 @@ const koNum = t => {  // "조회수 1.2만회" / "조회수 3,456회" → 숫자
   return Math.round(parseFloat(m[1]) * ({ 억: 1e8, 만: 1e4, 천: 1e3 }[m[2]] || 1));
 };
 const durSec = d => String(d || '').split(':').reduce((a, x) => a * 60 + (+x || 0), 0);
+let lastYt = 0; const YT_K = process.env.YT_FAST ? 0.01 : 1;   // 시험용 가속 스위치
+async function ytFetch(url){
+  for (let k = 1; k <= 3; k++){
+    const wait = 1300 * YT_K * k - (Date.now() - lastYt); if (wait > 0) await sleep(wait);   // 요청 간격을 둬서 차단 방지
+    lastYt = Date.now();
+    try {
+      const r = await fetch(url, { headers: { ...UA, 'accept-language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(15000) });
+      if (r.ok) return await r.text();
+    } catch {}
+    await sleep(2500 * YT_K * k);   // 실패하면 점점 더 기다렸다가 재시도
+  }
+  throw new Error('fetch failed');
+}
 async function ytParse(q, sp){
-  const r = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=ko&gl=KR${sp ? '&sp=' + encodeURIComponent(sp) : ''}`,
-    { headers: { ...UA, 'accept-language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(15000) });
-  const html = await r.text(); const seenId = new Set(); const found = [];
+  const html = await ytFetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=ko&gl=KR${sp ? '&sp=' + encodeURIComponent(sp) : ''}`);
+  const seenId = new Set(); const found = [];
   const starts = [...html.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"/g)];
   starts.forEach((m, k) => {
     if (seenId.has(m[1])) return; seenId.add(m[1]);
@@ -181,6 +193,19 @@ async function ytParse(q, sp){
       views: /시청 중/.test(vt) ? 0 : koNum(JSON.parse(`"${vt}"`)), viewsText: vt ? JSON.parse(`"${vt}"`) : '', published: pt ? JSON.parse(`"${pt}"`) : '', duration: dur });
   });
   return found;
+}
+// 전날 수집한 영상·쇼츠(제목 기준): 오늘 검색이 막혔을 때 비어 보이지 않게 재사용
+let PREV_MEDIA = null;
+const prevMedia = title => {
+  if (!PREV_MEDIA){ PREV_MEDIA = new Map(); try { const d = JSON.parse(readFileSync('data/news.json', 'utf8'));
+    for (const a of [...(d.articles || []), ...(d.stocks || []), ...(d.realty || [])]) if (a.videos?.length || a.shorts?.length) PREV_MEDIA.set(a.title, { videos: a.videos || [], shorts: a.shorts || [] }); } catch {} }
+  return PREV_MEDIA.get(title);
+};
+async function mediaFor(q, title){
+  let videos = await youtubeSearch(q), shorts = await youtubeShorts(q);
+  const prev = prevMedia(title);
+  if (prev){ if (!videos.length) videos = prev.videos; if (!shorts.length) shorts = prev.shorts; }
+  return { videos, shorts };
 }
 // 긴 영상: 관련도 상위 12개 후보 중 쇼츠 길이(60초 이하)를 뺀 뒤 조회수 많은 순 3개
 async function youtubeSearch(q){
@@ -248,7 +273,7 @@ for (const [i, a] of picks.entries()){
   const base = { id: `${new Date().toISOString().slice(0, 10)}-${i + 1}`, title: a.title, source: a.source, link: a.link, pubDate: a.pubDate, lead, rank: a.rank || null,
     question: ai?.question || '', summary: ai?.summary?.length ? ai.summary : [lead || a.title],
     concept: ai?.concept || null, miniQuiz: ai?.miniQuiz || null, quiz: ai?.quiz || [], searchQuery: ai?.searchQuery || a.title };
-  base.videos = await youtubeSearch(base.searchQuery); base.shorts = await youtubeShorts(base.searchQuery);
+  Object.assign(base, await mediaFor(base.searchQuery, base.title));
   base.searchQueries = [base.searchQuery, a.title + ' 해설'];
   articles.push(base);
   console.log('✔', base.title);
@@ -330,7 +355,7 @@ async function sectionLessons(cfg, list){
     const ai = (await gemini(art)) || fromBank(art, poolC.length >= 3 ? poolC : BANK);
     Object.assign(x, { question: ai.question || '', summary: ai.summary?.length ? ai.summary : [x.lead || x.title], concept: ai.concept || null,
       miniQuiz: ai.miniQuiz || null, quiz: ai.quiz || [], searchQuery: ai.searchQuery || x.title });
-    x.videos = await youtubeSearch(x.searchQuery); x.shorts = await youtubeShorts(x.searchQuery); x.searchQueries = [x.searchQuery, x.title + ' 해설'];
+    Object.assign(x, await mediaFor(x.searchQuery, x.title)); x.searchQueries = [x.searchQuery, x.title + ' 해설'];
     console.log(cfg.icon, x.title);
   }
 }
