@@ -244,3 +244,5 @@ details.qai[open] summary{margin-bottom:8px}
 .angles{margin:6px 0 0;padding-left:18px;font-size:calc(13.5px*var(--fs,1));line-height:1.7;color:#33415f}
 .deep-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 #deephint{font-size:calc(12.5px*var(--fs,1));color:var(--mute)}
+
+.news .tag.metro{background:#e8f0ff;color:#2750c4;margin-left:6px}

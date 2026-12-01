@@ -295,7 +295,7 @@ const SEC = {
   },
   realty: {
     title: '부동산', item: 'realtyItem', noteTerm: '부동산', noteLabel: '부동산노트', tabs: [['all', '전체'], ['policy', '🏛️ 정책·세금'], ['market', '📈 시장·시세'], ['sale', '🏗️ 청약·공급'], ['warn', '⚠️ 주의']],
-    tips: ['<b>정책·세금</b> 기사는 시행 시점과 적용 대상까지 확인', '"폭등·영끌·막차" 제목은 <b>⚠️ 주의</b>로 따로 모았어요', '<b>호가</b>(부르는 값)와 <b>실거래가</b>(거래된 값)를 구분'],
+    tips: ['<b>수도권(서울·경기·인천)</b> 기사를 먼저 보여주고, 지방만 다루는 기사는 뺐어요', '<b>정책·세금</b> 기사는 시행 시점과 적용 대상까지 확인', '"폭등·영끌·막차" 제목은 <b>⚠️ 주의</b>로 따로 모았어요', '<b>호가</b>(부르는 값)와 <b>실거래가</b>(거래된 값)를 구분'],
     check: ['<b>실거래가·공식 통계</b>로 확인했나요?', '정책은 <b>시행 시점과 대상</b>이 나와 있나요?', '거래량이 적을 때의 <b>신고가</b> 같은 일부 사례는 아닌가요?'],
     warn: '⚠️ 불안·조급함을 자극하는 제목일 수 있어요. 실거래가와 공식 통계를 먼저 확인해 보세요.',
     links: [['🏢 실거래가 공개시스템', 'https://rt.molit.go.kr', '국토교통부 — 실제 거래된 가격'], ['📈 한국부동산원 R-ONE', 'https://www.reb.or.kr/r-one/main.do', '주간 가격 동향 등 공식 통계'], ['📝 청약홈', 'https://www.applyhome.co.kr', '청약 일정·자격·결과 확인']],
@@ -313,7 +313,7 @@ function section(key){
     <div class="date">${esc(DATA.updated ? DATA.updated.slice(0, 10) + ' 업데이트' : '')} · 최신순</div>
     ${list.map(a => `<div class="news stk" role="button" tabindex="0" data-id="${esc(a.id)}">
       ${profile().done[a.id] ? '<span class="done-badge">✔ 학습 완료</span>' : ''}
-      <span class="tag ${a.kind === 'warn' ? 'warn' : ''}">${esc(a.kindLabel || '')}</span>${a.summary ? '<span class="tag lesson">📝 요약·퀴즈</span>' : ''}
+      <span class="tag ${a.kind === 'warn' ? 'warn' : ''}">${esc(a.kindLabel || '')}</span>${a.metro ? '<span class="tag metro">📍 수도권</span>' : ''}${a.summary ? '<span class="tag lesson">📝 요약·퀴즈</span>' : ''}
       <div class="src">${esc(a.source || '')} ${a.pubDate ? '· ' + esc(a.pubDate.slice(5, 10).replace('-', '/')) : ''}</div>
       <h3>${esc(a.title)}</h3></div>`).join('') || '<div class="empty">' + (all.length ? '이 분류의 기사가 아직 없어요' : `${C.title} 기사가 아직 없어요. 다음 자동 업데이트(매일 아침) 후 나타나요`) + '</div>'}
     <div class="section-h">🔎 사실 확인 바로가기</div>

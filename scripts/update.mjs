@@ -323,7 +323,7 @@ const SECTIONS = {
     hint: '증시 기사입니다. 주식 초보자가 기사를 읽는 힘(시황·실적·공시·지표 해석)을 기르는 데 초점을 두고, 특정 종목의 매수·매도·목표가를 권유하는 표현은 절대 쓰지 마세요. 개념은 PER·PBR·배당·공매도·ETF·시가총액·영업이익·수급 등 증시 용어 중에서 고르세요.',
   },
   realty: {
-    name: '부동산', icon: '🏢', idp: 'r', lessons: Number(process.env.REALTY_LESSONS || 14), naver: '260',
+    name: '부동산', icon: '🏢', idp: 'r', metro: true, lessons: Number(process.env.REALTY_LESSONS || 14), naver: '260',
     feeds: [{ source: '한국경제', url: 'https://www.hankyung.com/feed/realestate' }, { source: '매일경제', url: 'https://www.mk.co.kr/rss/50300009/' }],
     kw: /부동산|아파트|집값|분양|청약|전세|월세|매매|재건축|재개발|주택|주담대|공급|입주|미분양|임대|토지|상가|오피스텔|종부세|양도세|취득세|보유세|공시가|정비사업|LTV|DSR|실거래|호가|신고가|갭투자|국토부|국토교통부|임차|보증금|리츠|건설사|시행사|PF|대출/,
     core: /부동산|아파트|집값|분양|청약|전세|월세|재건축|재개발|주택|주담대|입주|미분양|공시가|국토/,
@@ -335,7 +335,7 @@ const SECTIONS = {
       : ['etc', '📰 이슈'],
     rank: { policy: 0, sale: 1, market: 2, etc: 3 },
     pool: /청약|전세|주담대|재건축|취득세|미분양|실거래|갭투자|DSR|공시가격|기준금리/,
-    hint: '부동산 기사입니다. 부동산 초보자가 정책·세금·시세·청약·대출 기사를 읽는 힘을 기르는 데 초점을 두고, 특정 지역·단지의 매수·매도·투자를 권유하는 표현은 절대 쓰지 마세요. 개념은 청약, 전세·전세가율, 주담대 금리, 재건축·재개발, 취득세·양도세, 미분양·공급, 실거래가·호가, 갭투자, DSR·LTV 등 부동산 용어 중에서 고르세요.',
+    hint: '부동산 기사입니다. 부동산 초보자가 정책·세금·시세·청약·대출 기사를 읽는 힘을 기르는 데 초점을 두되, 예시와 설명은 수도권(서울·경기·인천) 상황을 중심으로 하고, 특정 지역·단지의 매수·매도·투자를 권유하는 표현은 절대 쓰지 마세요. 개념은 청약, 전세·전세가율, 주담대 금리, 재건축·재개발, 취득세·양도세, 미분양·공급, 실거래가·호가, 갭투자, DSR·LTV 등 부동산 용어 중에서 고르세요.',
   },
 };
 async function naverSection(cfg){
@@ -356,18 +356,31 @@ async function naverSection(cfg){
   }
   return out;
 }
+// 부동산은 수도권(서울·경기·인천) 위주: 수도권 기사 → 전국·정책 기사 → 기타 순으로 보여주고, 지방만 다루는 기사는 뺀다
+const METRO_RE = /서울|수도권|경기도|인천|강남|서초|송파|강동|마포|용산|성동|광진|동작|영등포|양천|노원|도봉|성북|은평|종로|관악|구로|금천|동대문|중랑|강북|서대문|과천|성남|분당|판교|하남|광명|안양|수원|용인|화성|고양|일산|파주|김포|구리|남양주|의왕|군포|부천|시흥|안산|평택|오산|동탄|위례|광교|검단|송도|3기\s*신도시|GTX|한강벨트|노도강|금관구|마용성|강남3구|올림픽파크포레온|잠실|반포|압구정|여의도|목동|상계|둔촌|은마|개포|대치/;
+const REGION_RE = /부산|대구|광주|대전|울산|세종|제주|충북|충남|충청|전북|전남|전라|경북|경남|경상|강원|창원|청주|천안|포항|전주|여수|순천|구미|춘천|원주|지방|비\s*수도권|지역\s*미분양/;
+const NATIONAL_RE = /전국|정부|국토부|국토교통부|금융위|한국은행|기준금리|대출|DSR|LTV|스트레스|세제|종부세|양도세|취득세|보유세|공시가|청약제도|주택\s*공급|공급\s*대책|규제|부동산원|KB|주담대|전세사기|임대차/;
+const metroRank = a => {
+  const t = a.title, all = t + ' ' + (a.desc || '');
+  const metro = METRO_RE.test(t) || (METRO_RE.test(all) && !REGION_RE.test(t)), region = REGION_RE.test(t) && !/수도권으로|서울\s*·|서울과|서울보다/.test(t);
+  if (metro && !(region && !/서울|수도권|경기도|인천/.test(t))) return 0;   // 수도권 기사
+  if (region) return 9;                                                    // 지방만 다루는 기사 → 제외
+  if (NATIONAL_RE.test(t)) return 1;                                       // 전국·정책 기사
+  return 2;
+};
 async function collectSection(cfg){
   const all = [...(await Promise.all(cfg.feeds.map(readFeed))).flat(), ...(await naverSection(cfg))];
   const okTxt = a => !NOT_SECTION.test(a.title) && (cfg.kw.test(a.title) || (cfg.kw.test(a.desc || '') && cfg.core.test(a.title + (a.desc || ''))));
   const seenS = new Set(); const pool = [];
-  for (const a of all.filter(okTxt).sort((x, y) => isPref(x) - isPref(y) || +new Date(y.pubDate) - +new Date(x.pubDate))){
+  const mr = a => cfg.metro ? metroRank(a) : 0;
+  for (const a of all.filter(okTxt).filter(a => mr(a) < 9).sort((x, y) => mr(x) - mr(y) || isPref(x) - isPref(y) || +new Date(y.pubDate) - +new Date(x.pubDate))){
     const k = a.title.replace(/\s/g, '').slice(0, 16); if (seenS.has(k) || a.link.includes('news.google.com')) continue; seenS.add(k); pool.push(a);
     if (pool.length >= 14) break;
   }
   const items = [];
   for (const [i, a] of pool.entries()){
     const lead = await leadOf(a); const [k, label] = cfg.kind(a.title);
-    items.push({ id: `${cfg.idp}${TODAY}-${i + 1}`, title: a.title, source: a.source, link: a.link, pubDate: a.pubDate, lead, kind: k, kindLabel: label });
+    items.push({ id: `${cfg.idp}${TODAY}-${i + 1}`, title: a.title, source: a.source, link: a.link, pubDate: a.pubDate, lead, kind: k, kindLabel: label, ...(cfg.metro && mr(a) === 0 ? { metro: true } : {}) });
   }
   return items;
 }
